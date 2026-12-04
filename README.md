@@ -36,13 +36,17 @@ Esperado no smoke: charge `Paid` e Opportunity `Closed Won`.
 ## Mercado Pago (opcional)
 
 1. Setup → Custom Settings → **PIX Settings** → Manage → New (nível Organization)  
-   - `Provider` = `MercadoPago`
-2. Named Credential com nome exato **`MercadoPago`**
-   - URL: `https://api.mercadopago.com`
-   - Access Token de **teste** (nunca no Git)
-3. Gere PIX de novo na Opportunity  
-4. Webhook (opcional): `POST /services/apexrest/pix/webhook/mercadopago` via Site  
-   Sem Site, use **Sincronizar** no painel
+   - `Provider` = `MercadoPago`  
+   - `Access Token` (opcional, até 255 chars): cole o token `APP_USR-...` da org — **nunca no Git**
+2. Named Credential com nome exato **`MercadoPago`**  
+   - URL: `https://api.mercadopago.com` (obrigatória para o callout)  
+   - Auth: Bearer via merge field / senha da NC (desmarque “Generate Authorization Header” se usar Password legacy)  
+   - Se o token tiver **mais de 255** caracteres: deixe `Access Token` do Settings vazio e coloque o token inteiro na senha da Named Credential
+3. **Gerar PIX** de novo na Opportunity (não reutilize QR antigo)  
+4. Depois do pagamento: **Sincronizar** no painel (sem Site/webhook)  
+5. Webhook (opcional): `POST /services/apexrest/pix/webhook/mercadopago` via Site
+
+**Teste vs produção:** QR gerado com credenciais de **teste** não é aceito no app do banco. Credenciais de **produção** cobram de verdade — use valor baixo. Token só na org, nunca em issue/PR/Git.
 
 ## Testes
 

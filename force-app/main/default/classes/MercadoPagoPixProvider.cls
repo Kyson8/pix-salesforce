@@ -9,13 +9,29 @@ public class MercadoPagoPixProvider implements IPixProvider {
         HttpRequest req = new HttpRequest();
         req.setEndpoint(NAMED_CREDENTIAL + '/v1/payments');
         req.setMethod('POST');
+        applyAuth(req);
         req.setHeader('Content-Type', 'application/json');
-        req.setHeader('X-Idempotency-Key', idempotencyKey);
+        req.setHeader('X-Idempotency-Key', String.isBlank(idempotencyKey)
+            ? EncodingUtil.convertToHex(Crypto.generateAesKey(128))
+            : idempotencyKey);
+        // MP docs: PIX needs payer.email (+ identification helps in production)
+        String payerEmail = UserInfo.getUserEmail();
+        if (String.isBlank(payerEmail) || payerEmail.contains('agentforce.com')) {
+            payerEmail = 'comprador.pix@email.com';
+        }
         Map<String, Object> body = new Map<String, Object>{
             'transaction_amount' => amount,
             'description' => description,
             'payment_method_id' => 'pix',
-            'payer' => new Map<String, Object>{ 'email' => UserInfo.getUserEmail() }
+            'payer' => new Map<String, Object>{
+                'email' => payerEmail,
+                'first_name' => 'Cliente',
+                'last_name' => 'PIX',
+                'identification' => new Map<String, Object>{
+                    'type' => 'CPF',
+                    'number' => '19119119100'
+                }
+            }
         };
         req.setBody(JSON.serialize(body));
 
@@ -23,7 +39,13 @@ public class MercadoPagoPixProvider implements IPixProvider {
         if (res.getStatusCode() >= 300) {
             PixProviderResult err = new PixProviderResult();
             err.status = 'Failed';
-            err.errorMessage = 'Mercado Pago HTTP ' + res.getStatusCode() + ': ' + res.getBody();
+            err.errorMessage =
+                'Mercado Pago HTTP ' +
+                res.getStatusCode() +
+                ': ' +
+                res.getBody() +
+                ' | x-request-id=' +
+                res.getHeader('x-request-id');
             return err;
         }
         return parsePayment(res.getBody());
@@ -33,6 +55,7 @@ public class MercadoPagoPixProvider implements IPixProvider {
         HttpRequest req = new HttpRequest();
         req.setEndpoint(NAMED_CREDENTIAL + '/v1/payments/' + EncodingUtil.urlEncode(providerPaymentId, 'UTF-8'));
         req.setMethod('GET');
+        applyAuth(req);
         HttpResponse res = new Http().send(req);
         if (res.getStatusCode() >= 300) {
             PixProviderResult err = new PixProviderResult();
@@ -42,6 +65,17 @@ public class MercadoPagoPixProvider implements IPixProvider {
             return err;
         }
         return parsePayment(res.getBody());
+    }
+
+    /** Auth via PIX Settings Access_Token__c (primary) or Named Credential password merge. */
+    private static void applyAuth(HttpRequest req) {
+        Pix_Settings__c settings = Pix_Settings__c.getInstance();
+        String token = settings != null ? settings.Access_Token__c : null;
+        if (!String.isBlank(token)) {
+            req.setHeader('Authorization', 'Bearer ' + token.trim());
+            return;
+        }
+        req.setHeader('Authorization', 'Bearer {!$Credential.Password}');
     }
 
     @TestVisible
