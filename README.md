@@ -33,6 +33,20 @@ Esperado no smoke: charge `Paid` e Opportunity `Closed Won`.
    (ou arraste o componente **PIX QR Panel** na sidebar)  
 3. **Gerar PIX** → **Copiar** → **Simular pagamento** (Mock)
 
+### Fluxo na Opportunity
+
+**1. Antes de gerar** — valor da oportunidade e botão Gerar PIX:
+
+![Antes de gerar o PIX](docs/screenshots/01-gerar.png)
+
+**2. Aguardando pagamento** — QR, copia e cola, sincronizar:
+
+![PIX pendente com QR](docs/screenshots/02-pendente.png)
+
+**3. Pago** — confirmação na Opportunity:
+
+![PIX pago](docs/screenshots/03-pago.png)
+
 ## Mercado Pago (opcional)
 
 1. Setup → Custom Settings → **PIX Settings** → Manage → New (nível Organization)  

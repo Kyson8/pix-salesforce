@@ -1,75 +1,109 @@
 <template>
     <lightning-card title="PIX" icon-name="custom:custom17">
-        <div class="slds-p-horizontal_medium slds-p-bottom_medium">
+        <div class="panel">
             <template if:true={busy}>
-                <lightning-spinner alternative-text="Loading" size="small"></lightning-spinner>
+                <lightning-spinner alternative-text="Carregando" size="small"></lightning-spinner>
             </template>
 
-            <p class="slds-text-body_small slds-m-bottom_small">
-                Provider: <strong>{provider}</strong>
-            </p>
-
             <template if:true={error}>
-                <div class="slds-text-color_error slds-m-bottom_small">{error}</div>
+                <div class="banner banner-error" role="alert">{error}</div>
             </template>
 
             <template if:true={hasCharge}>
-                <p class={statusClass}>
-                    <strong>{charge.Status__c}</strong>
-                    · {charge.Name}
-                </p>
-                <p class="slds-text-body_small slds-m-bottom_small">
-                    R$ {charge.Amount__c}
-                </p>
-
-                <template if:true={showQr}>
-                    <div class="slds-align_absolute-center slds-m-vertical_small">
-                        <img src={qrSrc} alt="QR Code PIX" class="qr" />
+                <template if:true={isPaid}>
+                    <div class="paid-block" role="status">
+                        <lightning-icon
+                            icon-name="utility:success"
+                            size="small"
+                            alternative-text="Pago"
+                            class="paid-icon"
+                        ></lightning-icon>
+                        <div class="paid-body">
+                            <p class="paid-title">
+                                <span>Pago</span>
+                                <span class="paid-amount">{amountLabel}</span>
+                            </p>
+                            <p class="paid-meta">{charge.Name} · {providerLabel}</p>
+                            <template if:true={paidAtLabel}>
+                                <p class="paid-when">{paidAtLabel}</p>
+                            </template>
+                        </div>
                     </div>
                 </template>
 
-                <template if:true={charge.CopyPaste__c}>
-                    <lightning-textarea
-                        label="Copia e cola"
-                        value={charge.CopyPaste__c}
-                        readonly
-                        max-length="10000"
-                    ></lightning-textarea>
-                    <div class="slds-m-top_x-small slds-m-bottom_small">
-                        <lightning-button
-                            label="Copiar"
-                            onclick={handleCopy}
-                            disabled={busy}
-                        ></lightning-button>
+                <template if:false={isPaid}>
+                    <div class="status-row">
+                        <span class={statusBadgeClass}>{statusLabel}</span>
+                        <span class="charge-id">{charge.Name}</span>
+                        <span class="provider-inline">{providerLabel}</span>
                     </div>
-                </template>
+                    <p class="amount">{amountLabel}</p>
 
-                <template if:true={charge.LastError__c}>
-                    <div class="slds-text-color_error slds-m-bottom_small">{charge.LastError__c}</div>
+                    <template if:true={showPendingHint}>
+                        <p class="hint">Aguardando pagamento. Escaneie o QR ou copie o código.</p>
+                    </template>
+
+                    <template if:true={showQr}>
+                        <div class="qr-wrap">
+                            <img src={qrSrc} alt="QR Code PIX" class="qr" />
+                        </div>
+                    </template>
+
+                    <template if:true={showPayCode}>
+                        <p class="emv-label">Pix copia e cola</p>
+                        <div class="emv" data-id="emv">{charge.CopyPaste__c}</div>
+                    </template>
+
+                    <template if:true={charge.LastError__c}>
+                        <div class="banner banner-error" role="alert">{charge.LastError__c}</div>
+                    </template>
                 </template>
             </template>
 
             <template if:false={hasCharge}>
-                <p class="slds-text-body_regular slds-m-bottom_small">
-                    Nenhuma cobrança PIX nesta Opportunity. Informe um Amount e gere o PIX.
-                </p>
+                <div class="empty-block">
+                    <div class="meta-row">
+                        <span class="meta-label">Provedor</span>
+                        <span class="meta-value">{providerLabel}</span>
+                    </div>
+                    <template if:true={hasValidAmount}>
+                        <p class="amount">Valor: {oppAmountLabel}</p>
+                        <p class="hint">Nenhuma cobrança ainda. Clique em Gerar PIX para criar.</p>
+                    </template>
+                    <template if:false={hasValidAmount}>
+                        <p class="hint">
+                            Informe um valor maior que zero no campo Valor da oportunidade e depois gere o PIX.
+                        </p>
+                    </template>
+                </div>
             </template>
 
-            <div class="slds-button-group">
-                <lightning-button
-                    variant="brand"
-                    label="Gerar PIX"
-                    onclick={handleGenerate}
-                    disabled={busy}
-                    class="slds-m-right_xx-small"
-                ></lightning-button>
-                <template if:true={hasCharge}>
-                    <lightning-button
-                        label="Sincronizar"
-                        onclick={handleSync}
-                        disabled={busy}
-                        class="slds-m-right_xx-small"
-                    ></lightning-button>
+            <template if:true={showActions}>
+                <div class="actions">
+                    <template if:true={showPayCode}>
+                        <lightning-button
+                            variant={copyVariant}
+                            label="Copiar código"
+                            icon-name="utility:copy"
+                            onclick={handleCopy}
+                            disabled={busy}
+                        ></lightning-button>
+                    </template>
+                    <template if:true={showGenerate}>
+                        <lightning-button
+                            variant={generateVariant}
+                            label={generateLabel}
+                            onclick={handleGenerate}
+                            disabled={generateDisabled}
+                        ></lightning-button>
+                    </template>
+                    <template if:true={showSync}>
+                        <lightning-button
+                            label="Sincronizar"
+                            onclick={handleSync}
+                            disabled={busy}
+                        ></lightning-button>
+                    </template>
                     <template if:true={isMock}>
                         <template if:false={isPaid}>
                             <lightning-button
@@ -79,8 +113,8 @@
                             ></lightning-button>
                         </template>
                     </template>
-                </template>
-            </div>
+                </div>
+            </template>
         </div>
     </lightning-card>
 </template>

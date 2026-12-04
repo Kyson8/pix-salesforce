@@ -1,7 +1,201 @@
+.panel {
+    position: relative;
+    padding: 0.5rem 1rem 1rem;
+}
+
+.meta-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.75rem;
+    color: #706e6b;
+}
+
+.meta-value {
+    color: #181818;
+    font-weight: 600;
+}
+
+.status-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+}
+
+.badge {
+    display: inline-block;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+.badge-paid {
+    background: #cdefc4;
+    color: #2e844a;
+}
+
+.badge-pending {
+    background: #f9e3b6;
+    color: #8c4b02;
+}
+
+.badge-error {
+    background: #fddde3;
+    color: #ba0517;
+}
+
+.badge-neutral {
+    background: #ecebea;
+    color: #3e3e3c;
+}
+
+.charge-id,
+.provider-inline {
+    font-size: 0.75rem;
+    color: #706e6b;
+}
+
+.provider-inline::before {
+    content: '·';
+    margin-right: 0.5rem;
+}
+
+.amount {
+    margin: 0 0 0.35rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #181818;
+}
+
+.hint {
+    margin: 0 0 0.75rem;
+    font-size: 0.8125rem;
+    color: #706e6b;
+    line-height: 1.35;
+}
+
+.qr-wrap {
+    display: flex;
+    justify-content: center;
+    margin: 0.5rem 0 0.75rem;
+    padding: 0.75rem;
+    background: #f3f2f2;
+    border-radius: 0.5rem;
+}
+
 .qr {
-    width: 200px;
-    height: 200px;
+    width: 160px;
+    height: 160px;
     background: #fff;
+    border-radius: 0.25rem;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.emv-label {
+    margin: 0 0 0.25rem;
+    font-size: 0.75rem;
+    color: #3e3e3c;
+}
+
+.emv {
+    max-height: 4.5rem;
+    overflow: auto;
+    padding: 0.5rem 0.65rem;
+    margin-bottom: 0;
+    background: #f3f2f2;
     border: 1px solid #dddbda;
-    border-radius: 4px;
+    border-radius: 0.25rem;
+    font-family: Consolas, Monaco, 'Courier New', monospace;
+    font-size: 0.6875rem;
+    line-height: 1.4;
+    word-break: break-all;
+    color: #181818;
+}
+
+.empty-block {
+    padding: 0.65rem 0.75rem;
+    margin-bottom: 0.25rem;
+    background: #f3f2f2;
+    border-radius: 0.5rem;
+}
+
+.empty-block .meta-row {
+    margin-bottom: 0.35rem;
+}
+
+.empty-block .amount {
+    margin-bottom: 0.25rem;
+}
+
+.empty-block .hint {
+    margin-bottom: 0;
+}
+
+.banner {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.banner-error {
+    background: #fddde3;
+    color: #ba0517;
+}
+
+.paid-block {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.85rem 0.9rem;
+    background: #cdefc4;
+    border-radius: 0.5rem;
+}
+
+.paid-icon {
+    --slds-c-icon-color-foreground-default: #2e844a;
+    margin-top: 0.1rem;
+}
+
+.paid-body {
+    min-width: 0;
+}
+
+.paid-title {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem;
+    font-size: 1rem;
+    font-weight: 700;
+    color: #2e844a;
+}
+
+.paid-amount {
+    color: #181818;
+    font-size: 1.25rem;
+}
+
+.paid-meta,
+.paid-when {
+    margin: 0.2rem 0 0;
+    font-size: 0.75rem;
+    color: #2e844a;
+    opacity: 0.85;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
 }

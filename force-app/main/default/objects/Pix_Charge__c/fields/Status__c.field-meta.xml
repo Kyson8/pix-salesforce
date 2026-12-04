@@ -8,12 +8,12 @@
         <restricted>true</restricted>
         <valueSetDefinition>
             <sorted>false</sorted>
-            <value><fullName>Draft</fullName><default>true</default><label>Draft</label></value>
-            <value><fullName>Pending</fullName><default>false</default><label>Pending</label></value>
-            <value><fullName>Paid</fullName><default>false</default><label>Paid</label></value>
-            <value><fullName>Expired</fullName><default>false</default><label>Expired</label></value>
-            <value><fullName>Failed</fullName><default>false</default><label>Failed</label></value>
-            <value><fullName>Divergent</fullName><default>false</default><label>Divergent</label></value>
+            <value><fullName>Draft</fullName><default>true</default><label>Rascunho</label></value>
+            <value><fullName>Pending</fullName><default>false</default><label>Pendente</label></value>
+            <value><fullName>Paid</fullName><default>false</default><label>Pago</label></value>
+            <value><fullName>Expired</fullName><default>false</default><label>Expirado</label></value>
+            <value><fullName>Failed</fullName><default>false</default><label>Falhou</label></value>
+            <value><fullName>Divergent</fullName><default>false</default><label>Divergente</label></value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>
