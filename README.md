@@ -1,22 +1,19 @@
 # PIX Salesforce
 
-Cobrança PIX nativa no **Sales Cloud** (Opportunity → QR/copia-e-cola → conciliação).
+Cobrança PIX nativa no **Sales Cloud**: Opportunity → gera PIX → cliente paga → CRM marca como pago.
 
-Pronto para clonar: o provider **Mock** funciona sem conta de PSP. **Mercado Pago** é opcional (token só na org).
+Provider **Mock** funciona sem conta de banco/PSP. **Mercado Pago** é opcional.
 
-## O que faz
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-1. Gera cobrança PIX a partir da Opportunity (`Amount`)
-2. Mostra código copia-e-cola + botão **Copiar** (e QR quando o PSP devolver)
-3. Concilia pagamento e marca a Opportunity como **Closed Won**
+## Pré-requisitos
 
-## Requisitos
+- [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli) (`sf`)
+- Uma org Developer Edition ou sandbox
 
-- Salesforce CLI (`sf`)
-- Developer Edition ou sandbox
-- (Opcional) conta [Mercado Pago Developers](https://www.mercadopago.com.br/developers) com Access Token de **teste**
+**Não precisa de `npm install`** para usar o Mock — só a CLI `sf`.
 
-## Quick start (Mock — &lt; 30 min)
+## Quick start (Mock)
 
 ```bash
 git clone https://github.com/Kyson8/pix-salesforce.git
@@ -27,30 +24,31 @@ sf org assign permset --name Pix_User --target-org pix-de
 sf apex run --file scripts/apex/smoke_pix.apex --target-org pix-de
 ```
 
-Smoke esperado: charge `Paid` + Opportunity `Closed Won`.
+Esperado no smoke: charge `Paid` e Opportunity `Closed Won`.
 
-### UI na Opportunity
+### Na UI
 
-1. Abra uma Opportunity com **Amount** &gt; 0
-2. Setup → Object Manager → Opportunity → Lightning Record Pages  
-   - Ative a página **Opportunity PIX**, **ou**
-   - Edite a página atual → arraste o componente **PIX QR Panel** para a sidebar
-3. **Gerar PIX** → **Copiar** → **Simular pagamento** (só no Mock)
+1. Abra uma Opportunity com **Amount** > 0  
+2. Object Manager → Opportunity → Lightning Record Pages → ative **Opportunity PIX**  
+   (ou arraste o componente **PIX QR Panel** na sidebar)  
+3. **Gerar PIX** → **Copiar** → **Simular pagamento** (Mock)
 
-## Trocar para Mercado Pago
+## Mercado Pago (opcional)
 
-1. Setup → Custom Settings → **PIX Settings** → Manage → New (Organization Level)  
+1. Setup → Custom Settings → **PIX Settings** → Manage → New (nível Organization)  
    - `Provider` = `MercadoPago`
-2. Crie uma **Named Credential** chamada exatamente `MercadoPago`:
+2. Named Credential com nome exato **`MercadoPago`**
    - URL: `https://api.mercadopago.com`
-   - Identity Type: Named Principal (ou o fluxo Legacy Password / External Credential com Bearer token)
-   - Header / password: Access Token de **teste** do MP  
-   - **Nunca** commit o token no Git
-3. Gere PIX de novo numa Opportunity — o QR/base64 vem da API do MP
-4. Webhook (opcional): exponha o Apex REST  
-   `POST /services/apexrest/pix/webhook/mercadopago`  
-   via Site/Experience (Guest só nesse endpoint). O handler **reconsulta** o payment no MP (não confia só no body).  
-   Enquanto o Site não estiver pronto, use **Sincronizar** no painel.
+   - Access Token de **teste** (nunca no Git)
+3. Gere PIX de novo na Opportunity  
+4. Webhook (opcional): `POST /services/apexrest/pix/webhook/mercadopago` via Site  
+   Sem Site, use **Sincronizar** no painel
+
+## Testes
+
+```bash
+sf apex run test --tests PixChargeServiceTest --result-format human --wait 10
+```
 
 ## Estrutura
 
@@ -59,28 +57,19 @@ Smoke esperado: charge `Paid` + Opportunity `Closed Won`.
 | `Pix_Charge__c` | Cobrança |
 | `Pix_Transaction__c` | Liquidação (idempotente) |
 | `Pix_Settings__c` | `Mock` ou `MercadoPago` |
-| `IPixProvider` + factory | Troca de PSP |
-| `MockPixProvider` | Demo sem conta |
-| `MercadoPagoPixProvider` | PSP real |
+| `MockPixProvider` / `MercadoPagoPixProvider` | PSP |
 | `pixQrPanel` | UI Lightning |
 | `PixWebhookRest` | Webhook MP |
 
-## Testes
+## Contribuir / segurança
 
-```bash
-sf apex run test --tests PixChargeServiceTest --result-format human --wait 10
-```
-
-## Segurança / GitHub
-
-- `.sf/`, `.sfdx/`, `.env` estão no `.gitignore`
-- Não versionar Access Token, certificado, Named Credential com secret
-- Default do pacote = **Mock**
+Ver [CONTRIBUTING.md](CONTRIBUTING.md) e [SECURITY.md](SECURITY.md).  
+Issues: https://github.com/Kyson8/pix-salesforce/issues
 
 ## Fora do v1
 
-Pix Automático, WhatsApp share, Efí/mTLS, payouts, NF-e, AppExchange packaging.
+Pix Automático, WhatsApp, Efí/mTLS, payouts, NF-e, AppExchange.
 
 ## Licença
 
-MIT — use, forke, melhore.
+[MIT](LICENSE)
