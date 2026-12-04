@@ -19,7 +19,7 @@ Pronto para clonar: o provider **Mock** funciona sem conta de PSP. **Mercado Pag
 ## Quick start (Mock — &lt; 30 min)
 
 ```bash
-git clone <este-repo>
+git clone https://github.com/Kyson8/pix-salesforce.git
 cd pix-salesforce
 sf org login web --alias pix-de --set-default
 sf project deploy start --target-org pix-de
