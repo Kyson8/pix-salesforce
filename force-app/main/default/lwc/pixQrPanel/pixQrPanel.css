@@ -1,0 +1,7 @@
+.qr {
+    width: 200px;
+    height: 200px;
+    background: #fff;
+    border: 1px solid #dddbda;
+    border-radius: 4px;
+}
