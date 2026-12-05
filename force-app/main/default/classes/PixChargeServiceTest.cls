@@ -87,6 +87,68 @@ private class PixChargeServiceTest {
         System.assertEquals('Paid', synced.Status__c);
     }
 
+    @IsTest
+    static void mercadoPagoApprovedAtCreateSettles() {
+        Opportunity opp = new Opportunity(
+            Name = 'PIX MP Instant',
+            StageName = 'Prospecting',
+            CloseDate = Date.today().addDays(7),
+            Amount = 10
+        );
+        insert opp;
+
+        Pix_Settings__c settings = new Pix_Settings__c(
+            SetupOwnerId = UserInfo.getOrganizationId(),
+            Provider__c = 'MercadoPago'
+        );
+        upsert settings;
+
+        Test.setMock(HttpCalloutMock.class, new MercadoPagoApprovedCreateMock());
+        Test.startTest();
+        Pix_Charge__c charge = PixChargeService.createForOpportunity(opp.Id);
+        Test.stopTest();
+
+        System.assertEquals('Paid', charge.Status__c);
+        System.assertNotEquals(null, charge.PaidAt__c);
+        System.assertEquals(
+            1,
+            [SELECT COUNT() FROM Pix_Transaction__c WHERE Pix_Charge__c = :charge.Id]
+        );
+        Opportunity updated = [SELECT StageName FROM Opportunity WHERE Id = :opp.Id];
+        System.assertEquals('Closed Won', updated.StageName);
+    }
+
+    @IsTest
+    static void createDedupesByProviderPaymentId() {
+        Opportunity opp = new Opportunity(
+            Name = 'PIX Dedupe',
+            StageName = 'Prospecting',
+            CloseDate = Date.today().addDays(7),
+            Amount = 10
+        );
+        insert opp;
+
+        Pix_Settings__c settings = new Pix_Settings__c(
+            SetupOwnerId = UserInfo.getOrganizationId(),
+            Provider__c = 'MercadoPago'
+        );
+        upsert settings;
+
+        // Same payment id on every create → second call must reuse the first charge row.
+        Test.setMock(HttpCalloutMock.class, new MercadoPagoHttpMock());
+        Test.startTest();
+        Pix_Charge__c first = PixChargeService.createForOpportunity(opp.Id);
+        Pix_Charge__c second = PixChargeService.createForOpportunity(opp.Id);
+        Test.stopTest();
+
+        System.assertEquals(first.Id, second.Id);
+        System.assertEquals('12345', second.ProviderPaymentId__c);
+        System.assertEquals(
+            1,
+            [SELECT COUNT() FROM Pix_Charge__c WHERE Opportunity__c = :opp.Id]
+        );
+    }
+
     private class MercadoPagoHttpMock implements HttpCalloutMock {
         public HTTPResponse respond(HTTPRequest req) {
             HttpResponse res = new HttpResponse();
@@ -98,6 +160,19 @@ private class PixChargeServiceTest {
                 '{"id":12345,"status":"' +
                     status +
                     '","transaction_amount":10,' +
+                    '"point_of_interaction":{"transaction_data":{"qr_code":"000201pix-demo","qr_code_base64":"abc"}}}'
+            );
+            return res;
+        }
+    }
+
+    private class MercadoPagoApprovedCreateMock implements HttpCalloutMock {
+        public HTTPResponse respond(HTTPRequest req) {
+            HttpResponse res = new HttpResponse();
+            res.setHeader('Content-Type', 'application/json');
+            res.setStatusCode(200);
+            res.setBody(
+                '{"id":99901,"status":"approved","transaction_amount":10,' +
                     '"point_of_interaction":{"transaction_data":{"qr_code":"000201pix-demo","qr_code_base64":"abc"}}}'
             );
             return res;

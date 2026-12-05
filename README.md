@@ -19,21 +19,24 @@ Provider **Mock** funciona sem conta de banco/PSP. **Mercado Pago** é opcional.
 git clone https://github.com/Kyson8/pix-salesforce.git
 cd pix-salesforce
 sf org login web --alias pix-de --set-default
-sf project deploy start --target-org pix-de
+sf project deploy start --source-dir force-app --target-org pix-de
 sf org assign permset --name Pix_User --target-org pix-de
 sf apex run --file scripts/apex/smoke_pix.apex --target-org pix-de
 ```
 
-Esperado no smoke: charge `Paid` e Opportunity `Closed Won`.
+Esperado no smoke: charge `Paid` e Opportunity `Closed Won`.  
+O smoke cria a Opportunity `Smoke PIX Mock` e já a deixa paga — **não** use essa record para testar **Gerar PIX** na UI.
 
 ### Na UI
 
-1. Abra uma Opportunity com **Amount** > 0  
-2. Object Manager → Opportunity → Lightning Record Pages → ative **Opportunity PIX**  
+1. Object Manager → Opportunity → Lightning Record Pages → ative **Opportunity PIX**  
    (ou arraste o componente **PIX QR Panel** na sidebar)  
+2. Crie uma **nova** Opportunity com **Amount** > 0 (sem cobrança PIX ainda)  
 3. **Gerar PIX** → **Copiar** → **Simular pagamento** (Mock)
 
 ### Fluxo na Opportunity
+
+Capturas de exemplo com Mercado Pago (no Mock o provider não envia imagem de QR — só copia-e-cola).
 
 **1. Antes de gerar** — valor da oportunidade e botão Gerar PIX:
 
@@ -65,7 +68,7 @@ Esperado no smoke: charge `Paid` e Opportunity `Closed Won`.
 ## Testes
 
 ```bash
-sf apex run test --tests PixChargeServiceTest --result-format human --wait 10
+sf apex run test --tests PixChargeServiceTest --result-format human --wait 10 --target-org pix-de
 ```
 
 ## Estrutura

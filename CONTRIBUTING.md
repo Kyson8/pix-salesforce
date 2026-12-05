@@ -5,7 +5,7 @@
 3. Faça deploy numa DE e rode o Mock:
 
 ```bash
-sf project deploy start --target-org <sua-org>
+sf project deploy start --source-dir force-app --target-org <sua-org>
 sf org assign permset --name Pix_User --target-org <sua-org>
 sf apex run --file scripts/apex/smoke_pix.apex --target-org <sua-org>
 sf apex run test --tests PixChargeServiceTest --wait 10 --target-org <sua-org>
