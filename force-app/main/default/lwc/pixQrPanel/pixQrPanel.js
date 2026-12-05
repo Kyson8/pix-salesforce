@@ -150,13 +150,12 @@ export default class PixQrPanel extends LightningElement {
         return this.busy || (!this.hasCharge && !this.hasValidAmount);
     }
 
+    get showSimulate() {
+        return this.isMock && this.isPending;
+    }
+
     get showActions() {
-        return (
-            this.showPayCode ||
-            this.showGenerate ||
-            this.showSync ||
-            (this.isMock && !this.isPaid)
-        );
+        return this.showPayCode || this.showGenerate || this.showSync || this.showSimulate;
     }
 
     get paidAtLabel() {

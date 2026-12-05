@@ -19,7 +19,7 @@ public with sharing class PixReconcileService {
             return charge;
         }
 
-        IPixProvider provider = providerByName(charge.Provider__c);
+        IPixProvider provider = PixProviderFactory.fromName(charge.Provider__c);
         PixProviderResult remote = provider.fetchStatus(charge.ProviderPaymentId__c);
         return applyResult(charge, remote);
     }
@@ -126,10 +126,4 @@ public with sharing class PixReconcileService {
         }
     }
 
-    private static IPixProvider providerByName(String name) {
-        if (name == 'MercadoPago') {
-            return new MercadoPagoPixProvider();
-        }
-        return new MockPixProvider();
-    }
 }

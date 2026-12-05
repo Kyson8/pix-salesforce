@@ -4,9 +4,17 @@ public class PixProviderFactory {
         String name = settings != null && !String.isBlank(settings.Provider__c)
             ? settings.Provider__c
             : 'Mock';
+        return fromName(name);
+    }
+
+    /** Resolve by the name stored on the charge (or settings). Blank → Mock. */
+    public static IPixProvider fromName(String name) {
+        if (String.isBlank(name) || name == 'Mock') {
+            return new MockPixProvider();
+        }
         if (name == 'MercadoPago') {
             return new MercadoPagoPixProvider();
         }
-        return new MockPixProvider();
+        throw new PixChargeService.PixException('Unknown PIX provider: ' + name);
     }
 }

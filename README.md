@@ -60,10 +60,10 @@ Capturas de exemplo com Mercado Pago (no Mock o provider não envia imagem de QR
    - Auth: Bearer via merge field / senha da NC (desmarque “Generate Authorization Header” se usar Password legacy)  
    - Se o token tiver **mais de 255** caracteres: deixe `Access Token` do Settings vazio e coloque o token inteiro na senha da Named Credential
 3. **Gerar PIX** de novo na Opportunity (não reutilize QR antigo)  
-4. Depois do pagamento: **Sincronizar** no painel (sem Site/webhook)  
-5. Webhook (opcional): `POST /services/apexrest/pix/webhook/mercadopago` via Site
+4. Depois do pagamento: **Sincronizar** no painel (caminho recomendado; sem Site)  
+5. Webhook (opcional): `POST /services/apexrest/pix/webhook/mercadopago` — **sem verificação de assinatura**; não exponha em Site público até assinar. Prefira **Sincronizar**.
 
-**Teste vs produção:** QR gerado com credenciais de **teste** não é aceito no app do banco. Credenciais de **produção** cobram de verdade — use valor baixo. Token só na org, nunca em issue/PR/Git.
+**Sobre este adapter:** o Mercado Pago no repo é um **exemplo/demo**. O payer no código é placeholder (não use como integração de produção com dados reais de cliente). QR com credenciais de **teste** não passa no app do banco. Token só na org, nunca em issue/PR/Git.
 
 ## Testes
 

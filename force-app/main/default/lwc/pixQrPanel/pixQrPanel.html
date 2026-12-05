@@ -104,14 +104,12 @@
                             disabled={busy}
                         ></lightning-button>
                     </template>
-                    <template if:true={isMock}>
-                        <template if:false={isPaid}>
-                            <lightning-button
-                                label="Simular pagamento"
-                                onclick={handleSimulate}
-                                disabled={busy}
-                            ></lightning-button>
-                        </template>
+                    <template if:true={showSimulate}>
+                        <lightning-button
+                            label="Simular pagamento"
+                            onclick={handleSimulate}
+                            disabled={busy}
+                        ></lightning-button>
                     </template>
                 </div>
             </template>
