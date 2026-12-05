@@ -134,15 +134,24 @@ private class PixChargeServiceTest {
         );
         upsert settings;
 
-        // Same payment id on every create → second call must reuse the first charge row.
+        // Seed the row the provider will return; create must reuse it (no second insert).
+        Pix_Charge__c existing = new Pix_Charge__c(
+            Opportunity__c = opp.Id,
+            Amount__c = 10,
+            Status__c = 'Pending',
+            Provider__c = 'MercadoPago',
+            ProviderPaymentId__c = '12345',
+            CopyPaste__c = 'seed-pix'
+        );
+        insert existing;
+
         Test.setMock(HttpCalloutMock.class, new MercadoPagoHttpMock());
         Test.startTest();
-        Pix_Charge__c first = PixChargeService.createForOpportunity(opp.Id);
-        Pix_Charge__c second = PixChargeService.createForOpportunity(opp.Id);
+        Pix_Charge__c again = PixChargeService.createForOpportunity(opp.Id);
         Test.stopTest();
 
-        System.assertEquals(first.Id, second.Id);
-        System.assertEquals('12345', second.ProviderPaymentId__c);
+        System.assertEquals(existing.Id, again.Id);
+        System.assertEquals('12345', again.ProviderPaymentId__c);
         System.assertEquals(
             1,
             [SELECT COUNT() FROM Pix_Charge__c WHERE Opportunity__c = :opp.Id]
