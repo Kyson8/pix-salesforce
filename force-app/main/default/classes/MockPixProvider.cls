@@ -6,7 +6,12 @@ public class MockPixProvider implements IPixProvider {
         return 'Mock';
     }
 
-    public PixProviderResult createCharge(Decimal amount, String description, String idempotencyKey) {
+    public PixProviderResult createCharge(
+        Decimal amount,
+        String description,
+        String idempotencyKey,
+        PixPayer payer
+    ) {
         String paymentId = String.isBlank(idempotencyKey)
             ? 'mock_' + String.valueOf(Crypto.getRandomLong()).replace('-', 'n')
             : 'mock' + idempotencyKey.replaceAll('[^A-Za-z0-9]', '');

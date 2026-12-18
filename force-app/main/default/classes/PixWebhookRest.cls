@@ -3,57 +3,64 @@ global without sharing class PixWebhookRest {
     @HttpPost
     global static void handlePost() {
         RestRequest req = RestContext.request;
-        String body = req.requestBody != null ? req.requestBody.toString() : '';
-        String paymentId = extractPaymentId(body, req.params);
+        RestResponse res = RestContext.response;
+        if (res == null) {
+            res = new RestResponse();
+            RestContext.response = res;
+        }
+        String orderId = req != null && req.params != null ? req.params.get('data.id') : null;
+        String signature = header(req, 'x-signature');
+        String requestId = header(req, 'x-request-id');
+        Pix_Settings__c settings = Pix_Settings__c.getInstance();
+        String secret = settings == null ? null : settings.WebhookSecret__c;
 
-        if (String.isBlank(paymentId)) {
-            RestContext.response.statusCode = 400;
-            RestContext.response.responseBody = Blob.valueOf('{"error":"missing payment id"}');
+        if (!MercadoPagoPixProvider.isWebhookSignatureValid(
+            signature,
+            requestId,
+            orderId,
+            secret,
+            Datetime.now().getTime()
+        )) {
+            respond(res, 401, '{"error":"unauthorized"}');
+            return;
+        }
+        if (String.isBlank(orderId)) {
+            respond(res, 400, '{"error":"missing order id"}');
             return;
         }
 
+        // The signed notification is only a hint. The order is fetched from Mercado Pago
+        // with the server-side credential before any charge is changed.
         List<Pix_Charge__c> charges = [
             SELECT Id
             FROM Pix_Charge__c
-            WHERE ProviderPaymentId__c = :paymentId AND Provider__c = 'MercadoPago'
+            WHERE ProviderPaymentId__c = :orderId AND Provider__c = 'MercadoPago'
             WITH SYSTEM_MODE
             LIMIT 1
         ];
         if (charges.isEmpty()) {
-            RestContext.response.statusCode = 202;
-            RestContext.response.responseBody = Blob.valueOf('{"status":"ignored"}');
+            respond(res, 202, '{"status":"ignored"}');
             return;
         }
 
         System.enqueueJob(new PixReconcileQueueable(charges[0].Id));
-        RestContext.response.statusCode = 200;
-        RestContext.response.responseBody = Blob.valueOf('{"status":"queued"}');
+        respond(res, 200, '{"status":"queued"}');
     }
 
-    private static String extractPaymentId(String body, Map<String, String> params) {
-        if (params != null && params.containsKey('data.id')) {
-            return params.get('data.id');
-        }
-        if (params != null && params.containsKey('id')) {
-            return params.get('id');
-        }
-        if (String.isBlank(body)) {
+    private static String header(RestRequest req, String name) {
+        if (req == null || req.headers == null) {
             return null;
         }
-        try {
-            Map<String, Object> root = (Map<String, Object>) JSON.deserializeUntyped(body);
-            if (root.containsKey('data')) {
-                Object data = root.get('data');
-                if (data instanceof Map<String, Object>) {
-                    return String.valueOf(((Map<String, Object>) data).get('id'));
-                }
+        for (String key : req.headers.keySet()) {
+            if (key != null && key.toLowerCase() == name) {
+                return req.headers.get(key);
             }
-            if (root.containsKey('id')) {
-                return String.valueOf(root.get('id'));
-            }
-        } catch (Exception e) {
-            return null;
         }
         return null;
+    }
+
+    private static void respond(RestResponse res, Integer status, String body) {
+        res.statusCode = status;
+        res.responseBody = Blob.valueOf(body);
     }
 }

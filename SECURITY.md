@@ -1,6 +1,10 @@
 # Segurança
 
-- **Nunca** abra issue ou PR com Access Token, certificado (`.pem` / `.p12`), senha ou Named Credential.
-- Tokens do Mercado Pago ficam somente na senha da Named Credential `MercadoPago` — nunca no Git, em Custom Setting ou no código. O antigo campo `Pix_Settings__c.Access_Token__c` foi removido; rotacione qualquer token que já tenha sido gravado nele.
-- O webhook REST **não valida assinatura** do PSP. Não publique Site/endpoint público por padrão; use **Sincronizar** no painel até haver verificação de remetente.
-- Se um segredo vazou neste repositório: revogue o token/credencial no provedor imediatamente e abra uma issue **sem** colar o segredo (ou contate o maintainer por canal privado).
+- **Nunca** abra issue ou PR com Access Token, segredo de webhook, certificado (`.pem` / `.p12`), senha, Named Credential, dados de pagador ou payload real do Mercado Pago.
+- O Access Token do Mercado Pago fica somente na senha da Named Credential `MercadoPago`. Ele nunca deve ir para o Git, para a Custom Setting, para o código ou para um campo de Contato.
+- O **Webhook Secret** é a assinatura secreta do Mercado Pago, não o Access Token. Ele fica em `Pix_Settings__c.WebhookSecret__c`, somente na org. É um campo de Custom Setting visível para administradores, não um cofre; restrinja quem pode ver e editar a configuração e rotacione o segredo pelo painel do Mercado Pago se houver vazamento. Sem o segredo configurado, o webhook rejeita todas as requisições.
+- O webhook `/services/apexrest/pix/webhook/mercadopago` valida HMAC-SHA256 de `x-signature` com `x-request-id`, `data.id` e `ts`, rejeita assinatura ausente/alterada ou timestamp fora de uma hora e usa `Crypto.verifyHMac` em vez de comparar strings manualmente. O aviso apenas enfileira uma conciliação; o status é sempre confirmado por uma chamada autenticada ao Mercado Pago.
+- Ao expor um Apex REST por Site/Experience Cloud, revise o perfil de convidado e conceda acesso somente à classe `PixWebhookRest`. Não exponha outras classes Apex, telas internas ou dados da org. Não desligue a validação de assinatura para fazer testes.
+- O pagador vem do Contato vinculado à Opportunity. O e-mail e o CPF/CNPJ são enviados ao provedor ativo; o documento fica em `Contact.Pix_Document__c`. Trate esses dados conforme sua política de privacidade e não os copie para logs, telas públicas ou repositório.
+- Os campos de erro guardam apenas a mensagem/código do provedor e o request id, não o corpo bruto da resposta. Ainda assim, evite colar logs de erro com dados de clientes em issues.
+- Se algum segredo vazou: revogue o token/credencial no provedor imediatamente, rotacione o Webhook Secret, remova o segredo do histórico do Git se aplicável e abra uma issue sem os segredos (ou use um canal privado com o mantenedor).

@@ -4,7 +4,7 @@ public without sharing class PixChargeService {
 
     public static Pix_Charge__c createForOpportunity(Id opportunityId) {
         List<Opportunity> opportunities = [
-            SELECT Id, Name, Amount, StageName, IsClosed
+            SELECT Id, Name, Amount, StageName, IsClosed, ContactId
             FROM Opportunity
             WHERE Id = :opportunityId
             WITH USER_MODE
@@ -33,10 +33,12 @@ public without sharing class PixChargeService {
             return blocking;
         }
 
+        PixPayer payer = loadPayer(opp.ContactId);
         PixProviderResult result = provider.createCharge(
             opp.Amount,
             'Opportunity ' + opp.Name,
-            idempotencyKey
+            idempotencyKey,
+            payer
         );
 
         if (!String.isBlank(result.providerPaymentId)) {
@@ -113,6 +115,24 @@ public without sharing class PixChargeService {
             WITH SYSTEM_MODE
         ];
         return String.valueOf(opportunityId) + '-' + String.valueOf(attempt);
+    }
+
+    /**
+     * Payer data belongs to the Opportunity Contact, never to the Salesforce user
+     * generating the charge. The explicit access check was already done on the Opportunity.
+     */
+    private static PixPayer loadPayer(Id contactId) {
+        if (contactId == null) {
+            return null;
+        }
+        List<Contact> rows = [
+            SELECT Email, FirstName, LastName, Pix_Document__c
+            FROM Contact
+            WHERE Id = :contactId
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+        return rows.isEmpty() ? null : PixPayer.fromContact(rows[0]);
     }
 
     private static Pix_Charge__c findBlockingCharge(Id opportunityId, String providerName) {

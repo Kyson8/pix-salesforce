@@ -2,7 +2,7 @@
   "name": "pix-salesforce",
   "private": true,
   "version": "1.0.0",
-  "description": "PIX nativo no Salesforce Sales Cloud: Opportunity → cobrança → conciliação (Mock + Mercado Pago)",
+  "description": "PIX no Salesforce Sales Cloud: Opportunity → cobrança → conciliação. Mock local e Mercado Pago via Orders API.",
   "scripts": {
     "lint": "eslint **/{aura,lwc}/**/*.js",
     "test": "npm run test:unit",
