@@ -20,7 +20,7 @@ Cobrança PIX no **Salesforce Sales Cloud**: Opportunity → gera PIX → client
 - **Conciliação idempotente**: a order é consultada de novo no provedor antes de qualquer mudança; pagamento duplicado não vira duas transações, e estorno/chargeback não reabrem a Opportunity.
 - **Segurança por padrão**: objetos PIX são privados e só o Apex do pacote os acessa; o token fica numa Named Credential; erros não gravam o corpo bruto da resposta do provedor.
 - **Painel Lightning** na Opportunity com QR, PIX copia e cola, gerar, sincronizar e simular (Mock).
-- **Testes e documentação**: 44 testes Apex, 13 testes Jest do painel, ESLint e CI para o painel.
+- **Testes e documentação**: 44 testes Apex, 13 testes Jest do painel, ESLint, Prettier e CI no GitHub.
 
 ## Arquitetura
 
@@ -59,7 +59,7 @@ O smoke espera `Paid` na cobrança e `Closed Won` na Opportunity. Ele cria uma O
 
 ### Na UI
 
-1. Se o bundle incluído no deploy tiver a página **Opportunity PIX**, ative-a em **Object Manager → Opportunity → Lightning Record Pages**. Se ela não estiver disponível na sua org, arraste o componente **PIX QR Panel** (`pixQrPanel`) para uma página da Opportunity.
+1. Em **Object Manager → Opportunity → Lightning Record Pages**, edite uma página existente ou crie uma nova e arraste o componente **PIX QR Panel** (`pixQrPanel`) para ela. O repositório não traz uma página pronta; o componente já está exposto para `Opportunity`.
 2. Abra uma Opportunity **nova**, com **Amount > 0** e sem cobrança PIX ativa.
 3. Clique em **Gerar PIX** → **Copiar código** → **Simular pagamento** (o botão só aparece para Mock).
 4. A cobrança fica **Paga** e a Opportunity vai para **Closed Won**.
@@ -110,16 +110,16 @@ O projeto valida os tamanhos do documento e o e-mail antes do callout. Ele **nã
 
 Com o Provider `MercadoPago`, clique em **Gerar PIX** na Opportunity. O código QR e o copia e cola vêm do Mercado Pago. O botão **Sincronizar** consulta a order e atualiza o status local:
 
-| Status da order no Mercado Pago | Status da cobrança aqui |
-|---|---|
-| `created`, `action_required`, `processing` | Pendente |
-| `processed` | Pago |
-| `failed` | Falhou |
-| `refunded` (ou detalhe `refunded`) | Estornado |
-| `partially_refunded` (detalhe) | Estorno parcial |
-| `charged_back` | Chargeback |
-| `expired` no detalhe (`canceled` ou `failed`) | Expirado |
-| `canceled` sem ser expiração | Falhou |
+| Status da order no Mercado Pago               | Status da cobrança aqui |
+| --------------------------------------------- | ----------------------- |
+| `created`, `action_required`, `processing`    | Pendente                |
+| `processed`                                   | Pago                    |
+| `failed`                                      | Falhou                  |
+| `refunded` (ou detalhe `refunded`)            | Estornado               |
+| `partially_refunded` (detalhe)                | Estorno parcial         |
+| `charged_back`                                | Chargeback              |
+| `expired` no detalhe (`canceled` ou `failed`) | Expirado                |
+| `canceled` sem ser expiração                  | Falhou                  |
 
 A criação usa `POST /v1/orders` com `processing_mode: automatic`, valor total em string, `external_reference` estável por Opportunity/tentativa e `X-Idempotency-Key`. A consulta usa `GET /v1/orders/{id}`. O código do provedor fica em `MercadoPagoPixProvider`; o núcleo não conhece detalhes do Mercado Pago.
 
@@ -163,26 +163,27 @@ sf apex run test --tests PixChargeServiceTest --result-format human --wait 10 --
 npm ci
 npm test
 npm run lint
+npm run prettier:verify
 ```
 
-Última execução local em 18/12/2026: **44 testes Apex passando, 88% de cobertura da org**, **13 testes Jest passando** e ESLint sem erros. Os testes do Mercado Pago usam callout mockado e cobrem criação, pagador CPF/CNPJ, ausência de documento, erro sem vazamento de dados, status, estorno parcial, chargeback e assinatura do webhook. A validação ponta a ponta contra o sandbox do Mercado Pago depende das suas credenciais e não é executada pelo CI.
+Última execução local em 18/12/2026: **44 testes Apex passando, 88% de cobertura da org**, **13 testes Jest passando**, ESLint sem erros, Prettier verificado e `npm audit` sem vulnerabilidades. Os testes do Mercado Pago usam callout mockado e cobrem criação, pagador CPF/CNPJ, ausência de documento, erro sem vazamento de dados, status, estorno parcial, chargeback e assinatura do webhook. A validação ponta a ponta contra o sandbox do Mercado Pago depende das suas credenciais e não é executada pelo CI.
 
-A CI do GitHub roda os testes Jest e o ESLint sem precisar de org ou segredo. Os testes Apex precisam de uma org e ficam como verificação manual (ou de um job futuro com scratch org e Dev Hub) para não exigir credenciais de terceiros no repositório.
+A CI tem dois jobs. **Testes do painel** roda Jest, ESLint e Prettier em pushes e pull requests, sem org ou segredo. **Testes Apex na org** autentica uma org de teste pelo secret `SFDX_AUTH_URL`, faz deploy do código e roda `PixChargeServiceTest` em pushes para `main`, execuções manuais (`workflow_dispatch`) e pull requests de branches do próprio repositório. PRs de forks não recebem secrets; nesses casos só o job do painel roda. O secret nunca é impresso nos logs e deve usar uma org de teste dedicada, nunca produção.
 
 ## Estrutura
 
-| Peça | Papel |
-|---|---|
-| `Pix_Charge__c` / `Pix_Transaction__c` | Cobrança e liquidação idempotente |
-| `Pix_Settings__c` | Provider ativo e Webhook Secret (configuração da org) |
-| `IPixProvider` / `PixPayer` | Contrato de provedor e dados do pagador |
-| `MockPixProvider` | Demo local, sem chamadas externas |
-| `MercadoPagoPixProvider` | Orders API, status, QR e validação da assinatura do webhook |
+| Peça                                       | Papel                                                            |
+| ------------------------------------------ | ---------------------------------------------------------------- |
+| `Pix_Charge__c` / `Pix_Transaction__c`     | Cobrança e liquidação idempotente                                |
+| `Pix_Settings__c`                          | Provider ativo e Webhook Secret (configuração da org)            |
+| `IPixProvider` / `PixPayer`                | Contrato de provedor e dados do pagador                          |
+| `MockPixProvider`                          | Demo local, sem chamadas externas                                |
+| `MercadoPagoPixProvider`                   | Orders API, status, QR e validação da assinatura do webhook      |
 | `PixChargeService` / `PixReconcileService` | Regras de cobrança, pagamento, divergência, estorno e chargeback |
-| `PixWebhookRest` / `PixReconcileQueueable` | Recepção assinada e sincronização assíncrona |
-| `pixQrPanel` | Painel Lightning na Opportunity |
-| `Contact.Pix_Document__c` | CPF/CNPJ do pagador (opcional) |
-| `docs/demo-mock.gif` | Demonstração real do Mock gravada do componente |
+| `PixWebhookRest` / `PixReconcileQueueable` | Recepção assinada e sincronização assíncrona                     |
+| `pixQrPanel`                               | Painel Lightning na Opportunity                                  |
+| `Contact.Pix_Document__c`                  | CPF/CNPJ do pagador (opcional)                                   |
+| `docs/demo-mock.gif`                       | Demonstração real do Mock gravada do componente                  |
 
 ## Fora do v1
 

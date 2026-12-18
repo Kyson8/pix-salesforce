@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,6 +19,37 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
       - run: npm ci
       - run: npm test
       - run: npm run lint
+      - run: npm run prettier:verify
+
+  apex-org:
+    name: Testes Apex na org
+    # Fork PRs do not receive repository secrets. Same-repo PRs, main pushes and
+    # manual runs use SFDX_AUTH_URL to test against the org configured in Actions.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: apex-tests-pix-salesforce
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar Salesforce CLI
+        run: npm install --global @salesforce/cli@2
+      - name: Autenticar org de teste
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SFDX_AUTH_URL }}
+        run: printf '%s' "$SFDX_AUTH_URL" | sf org login sfdx-url --alias ci-org --set-default --sfdx-url-stdin
+      - name: Implantar na org de teste
+        run: sf project deploy start --source-dir force-app --target-org ci-org --test-level NoTestRun --wait 15
+      - name: Executar testes Apex
+        run: sf apex run test --tests PixChargeServiceTest --result-format human --wait 15 --target-org ci-org --code-coverage

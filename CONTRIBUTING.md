@@ -19,11 +19,12 @@ Obrigado por considerar uma contribuição. Este projeto é pequeno de propósit
    npm ci
    npm test
    npm run lint
+   npm run prettier:verify
    ```
 
 4. Abra um Pull Request descrevendo **o problema**, **o que mudou** e **como você testou**. Se a mudança alterar Apex, cole o resultado do teste (número de testes passando e cobertura). Se alterar o painel, diga quais casos Jest foram adicionados ou ajustados.
 
-A CI do GitHub exige Jest e ESLint passando. Os testes Apex não rodam na CI porque precisam de uma org; um PR que altera Apex deve informar a execução manual. Não adicione `node_modules`, `.sf/`, `.sfdx/` nem saída de deploy.
+A CI do GitHub exige Jest, ESLint e Prettier passando. O job **Testes Apex na org** roda em pushes para `main`, execuções manuais e pull requests do próprio repositório usando o secret `SFDX_AUTH_URL`; em PRs de forks o secret não é disponibilizado e só o painel roda. Se o seu PR alterar Apex e o job da org não tiver rodado, informe o resultado da execução manual. Não adicione `node_modules`, `.sf/`, `.sfdx/`, secrets nem saída de deploy.
 
 ## Checklist para novo provedor PIX
 

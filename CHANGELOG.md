@@ -2,6 +2,21 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Este projeto usa versionamento semântico a partir da v1.0.0.
 
+## [1.0.1] - 2026-12-18
+
+### Corrigido
+
+- Removida a flexipage `Opportunity_PIX`, que não era usada por código, documentação operacional, testes nem pela org de desenvolvimento. O componente `pixQrPanel` continua exposto para ser arrastado a qualquer página de Opportunity.
+- CI: novo job **Testes Apex na org** faz deploy e executa `PixChargeServiceTest` usando o secret `SFDX_AUTH_URL`; PRs de forks não recebem o secret e só rodam o painel.
+- `npm run prettier:verify` agora passa em todos os arquivos versionados.
+- Toolchain de desenvolvimento atualizada (ESLint 9 com flat config, `@salesforce/sfdx-lwc-jest` 8, plugins Salesforce e `prettier-plugin-apex` 3) e `npm audit` sem vulnerabilidades conhecidas.
+- ESLint corrigiu dois blocos `catch` que tinham variáveis não usadas.
+
+### Alterado
+
+- README e guia de contribuição atualizados para a nova CI e para a remoção da flexipage.
+- `@salesforce/eslint-plugin-aura` removido: não há componentes Aura no repositório.
+
 ## [1.0.0] - 2026-12-18
 
 Primeira versão comunitária estável.
