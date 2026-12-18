@@ -61,7 +61,7 @@ Capturas de exemplo com Mercado Pago (no Mock o provider não envia imagem de QR
 4. Depois do pagamento: **Sincronizar** no painel (caminho recomendado; sem Site)  
 5. Webhook (opcional): `POST /services/apexrest/pix/webhook/mercadopago` — **sem verificação de assinatura**; não exponha em Site público até assinar. Prefira **Sincronizar**.
 
-Se você já tinha implantado uma versão anterior, apague o antigo campo **Access Token** em Object Manager e rotacione o token: o deploy não remove sozinho um campo de Custom Setting que deixou de existir no repositório. Estornos e chargebacks atualizam a cobrança para `Refunded`/`ChargedBack`; a Opportunity não é reaberta automaticamente.
+Se você já tinha implantado uma versão anterior, apague o antigo campo **Access Token** em Object Manager e rotacione o token: o deploy não remove sozinho um campo de Custom Setting que deixou de existir no repositório. Se houver cobranças duplicadas com o mesmo `ProviderPaymentId`, limpe-as antes do deploy: o campo agora é único. Estornos e chargebacks atualizam a cobrança para `Refunded`/`ChargedBack`; a Opportunity não é reaberta automaticamente.
 
 **Sobre este adapter:** o Mercado Pago no repo é um **exemplo/demo**. O payer no código é placeholder (não use como integração de produção com dados reais de cliente). QR com credenciais de **teste** não passa no app do banco. Token só na org, nunca em issue/PR/Git.
 
