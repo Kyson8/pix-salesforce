@@ -16,6 +16,7 @@ global without sharing class PixWebhookRest {
             SELECT Id
             FROM Pix_Charge__c
             WHERE ProviderPaymentId__c = :paymentId AND Provider__c = 'MercadoPago'
+            WITH SYSTEM_MODE
             LIMIT 1
         ];
         if (charges.isEmpty()) {

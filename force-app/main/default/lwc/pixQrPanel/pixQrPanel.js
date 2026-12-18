@@ -2,6 +2,7 @@ import { LightningElement, api, wire } from 'lwc';
 import { getRecord, getRecordNotifyChange } from 'lightning/uiRecordApi';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import AMOUNT_FIELD from '@salesforce/schema/Opportunity.Amount';
+import IS_CLOSED_FIELD from '@salesforce/schema/Opportunity.IsClosed';
 import getLatestCharge from '@salesforce/apex/PixChargeController.getLatestCharge';
 import generateCharge from '@salesforce/apex/PixChargeController.generateCharge';
 import syncCharge from '@salesforce/apex/PixChargeController.syncCharge';
@@ -14,7 +15,9 @@ const STATUS_PT = {
     Paid: 'Pago',
     Expired: 'Expirado',
     Failed: 'Falhou',
-    Divergent: 'Divergente'
+    Divergent: 'Divergente',
+    Refunded: 'Estornado',
+    ChargedBack: 'Chargeback'
 };
 
 const PROVIDER_PT = {
@@ -30,6 +33,7 @@ export default class PixQrPanel extends LightningElement {
     busy = false;
     error;
     oppAmount;
+    oppClosed = false;
 
     @wire(getActiveProvider)
     wiredProvider({ data, error }) {
@@ -40,10 +44,11 @@ export default class PixQrPanel extends LightningElement {
         }
     }
 
-    @wire(getRecord, { recordId: '$recordId', fields: [AMOUNT_FIELD] })
+    @wire(getRecord, { recordId: '$recordId', fields: [AMOUNT_FIELD, IS_CLOSED_FIELD] })
     wiredOpp({ data }) {
         if (data) {
             this.oppAmount = data.fields.Amount.value;
+            this.oppClosed = data.fields.IsClosed.value === true;
         }
     }
 
@@ -81,7 +86,9 @@ export default class PixQrPanel extends LightningElement {
         const s = this.charge?.Status__c;
         if (s === 'Paid') return 'badge badge-paid';
         if (s === 'Pending') return 'badge badge-pending';
-        if (s === 'Failed' || s === 'Divergent') return 'badge badge-error';
+        if (s === 'Failed' || s === 'Divergent' || s === 'Refunded' || s === 'ChargedBack') {
+            return 'badge badge-error';
+        }
         return 'badge badge-neutral';
     }
 
@@ -102,12 +109,12 @@ export default class PixQrPanel extends LightningElement {
     }
 
     get showQr() {
-        return !!this.qrSrc && !this.isPaid;
+        return this.isPending && !!this.qrSrc;
     }
 
     /** QR / copia e cola só enquanto a cobrança ainda pode ser paga. */
     get showPayCode() {
-        return !this.isPaid && !!this.charge?.CopyPaste__c;
+        return this.isPending && !!this.charge?.CopyPaste__c;
     }
 
     get showPendingHint() {
@@ -115,11 +122,14 @@ export default class PixQrPanel extends LightningElement {
     }
 
     get showSync() {
-        return this.hasCharge && !this.isPaid;
+        return this.hasCharge;
     }
 
     get showGenerate() {
-        return !this.isPaid;
+        if (this.oppClosed || !this.hasCharge) {
+            return !this.oppClosed;
+        }
+        return this.charge.Status__c === 'Expired' || this.charge.Status__c === 'Failed';
     }
 
     get generateLabel() {
@@ -147,7 +157,7 @@ export default class PixQrPanel extends LightningElement {
     }
 
     get generateDisabled() {
-        return this.busy || (!this.hasCharge && !this.hasValidAmount);
+        return this.busy || !this.hasValidAmount || this.oppClosed;
     }
 
     get showSimulate() {
@@ -201,9 +211,14 @@ export default class PixQrPanel extends LightningElement {
     async handleSync() {
         if (!this.charge?.Id) return;
         this.busy = true;
+        this.error = undefined;
         try {
             this.charge = await syncCharge({ chargeId: this.charge.Id });
-            this.toast('Status atualizado', this.statusLabel, 'success');
+            if (this.charge?.LastError__c) {
+                this.toast('Erro ao sincronizar', this.charge.LastError__c, 'error');
+            } else {
+                this.toast('Status atualizado', this.statusLabel, 'success');
+            }
             getRecordNotifyChange([{ recordId: this.recordId }]);
         } catch (e) {
             this.error = this.messageFrom(e);
@@ -216,6 +231,7 @@ export default class PixQrPanel extends LightningElement {
     async handleSimulate() {
         if (!this.charge?.Id) return;
         this.busy = true;
+        this.error = undefined;
         try {
             this.charge = await simulatePayment({ chargeId: this.charge.Id });
             this.toast('Pagamento simulado', 'Oportunidade marcada como Closed Won.', 'success');

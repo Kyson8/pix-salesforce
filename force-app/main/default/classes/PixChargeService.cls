@@ -1,21 +1,37 @@
-public with sharing class PixChargeService {
+public without sharing class PixChargeService {
     public class PixException extends Exception {
     }
 
     public static Pix_Charge__c createForOpportunity(Id opportunityId) {
-        Opportunity opp = [
-            SELECT Id, Name, Amount, StageName
+        List<Opportunity> opportunities = [
+            SELECT Id, Name, Amount, StageName, IsClosed
             FROM Opportunity
             WHERE Id = :opportunityId
+            WITH USER_MODE
             LIMIT 1
         ];
+        if (opportunities.isEmpty()) {
+            throw new PixException('Opportunity not found or access denied.');
+        }
+        Opportunity opp = opportunities[0];
+        if (!canEditOpportunity(opportunityId)) {
+            throw new PixException('You do not have edit access to this Opportunity.');
+        }
+        if (opp.IsClosed) {
+            throw new PixException('Cannot create a PIX charge for a closed Opportunity.');
+        }
         if (opp.Amount == null || opp.Amount <= 0) {
             throw new PixException('Opportunity Amount must be greater than zero.');
         }
 
-        IPixProvider provider = PixProviderFactory.getProvider();
-        // COUNT is only a PSP hint; local truth is ProviderPaymentId after the callout.
+        // Count first so concurrent creates without an active row use the same PSP key.
         String idempotencyKey = buildIdempotencyKey(opportunityId);
+        Pix_Charge__c blocking = findBlockingCharge(opportunityId);
+        if (blocking != null) {
+            return blocking;
+        }
+
+        IPixProvider provider = PixProviderFactory.getProvider();
         PixProviderResult result = provider.createCharge(
             opp.Amount,
             'Opportunity ' + opp.Name,
@@ -28,10 +44,7 @@ public with sharing class PixChargeService {
                 result.providerPaymentId
             );
             if (existing != null) {
-                if (result.status == 'Paid' && existing.Status__c != 'Paid') {
-                    return PixReconcileService.applyResult(existing, result);
-                }
-                return existing;
+                return reuseExisting(existing, opp.Id, result);
             }
         }
 
@@ -47,18 +60,48 @@ public with sharing class PixChargeService {
             LastError__c = result.errorMessage
         );
         if (charge.Status__c == 'Failed') {
-            insert charge;
+            insert as system charge;
             throw new PixException(result.errorMessage);
         }
         // Persist first; if provider already returned Paid, settle via the same path as sync.
         if (charge.Status__c == 'Paid') {
             charge.Status__c = 'Pending';
         }
-        insert charge;
+        try {
+            insert as system charge;
+        } catch (DmlException e) {
+            if (
+                e.getDmlType(0) == StatusCode.DUPLICATE_VALUE &&
+                !String.isBlank(result.providerPaymentId)
+            ) {
+                Pix_Charge__c existing = findByProviderPayment(
+                    provider.getName(),
+                    result.providerPaymentId
+                );
+                if (existing != null) {
+                    return reuseExisting(existing, opp.Id, result);
+                }
+            }
+            throw e;
+        }
         if (result.status == 'Paid') {
             return PixReconcileService.applyResult(charge, result);
         }
         return getLatestForOpportunity(opportunityId);
+    }
+
+    private static Pix_Charge__c reuseExisting(
+        Pix_Charge__c existing,
+        Id opportunityId,
+        PixProviderResult result
+    ) {
+        if (existing.Opportunity__c != opportunityId) {
+            throw new PixException('Provider payment already belongs to another Opportunity.');
+        }
+        if (result.status == 'Paid' && existing.Status__c != 'Paid') {
+            return PixReconcileService.applyResult(existing, result);
+        }
+        return existing;
     }
 
     private static String buildIdempotencyKey(Id opportunityId) {
@@ -66,8 +109,34 @@ public with sharing class PixChargeService {
             SELECT COUNT()
             FROM Pix_Charge__c
             WHERE Opportunity__c = :opportunityId
+            WITH SYSTEM_MODE
         ];
         return String.valueOf(opportunityId) + '-' + String.valueOf(attempt);
+    }
+
+    private static Pix_Charge__c findBlockingCharge(Id opportunityId) {
+        List<Pix_Charge__c> rows = [
+            SELECT
+                Id,
+                Name,
+                Amount__c,
+                Status__c,
+                CopyPaste__c,
+                QrBase64__c,
+                Provider__c,
+                ProviderPaymentId__c,
+                EndToEndId__c,
+                ExpiresAt__c,
+                PaidAt__c,
+                LastError__c,
+                Opportunity__c
+            FROM Pix_Charge__c
+            WHERE Opportunity__c = :opportunityId AND Status__c NOT IN ('Expired', 'Failed')
+            WITH SYSTEM_MODE
+            ORDER BY CreatedDate DESC
+            LIMIT 1
+        ];
+        return rows.isEmpty() ? null : rows[0];
     }
 
     private static Pix_Charge__c findByProviderPayment(String providerName, String providerPaymentId) {
@@ -88,6 +157,7 @@ public with sharing class PixChargeService {
                 Opportunity__c
             FROM Pix_Charge__c
             WHERE Provider__c = :providerName AND ProviderPaymentId__c = :providerPaymentId
+            WITH SYSTEM_MODE
             ORDER BY CreatedDate ASC
             LIMIT 1
         ];
@@ -95,6 +165,13 @@ public with sharing class PixChargeService {
     }
 
     public static Pix_Charge__c getLatestForOpportunity(Id opportunityId) {
+        if (opportunityId == null || !canReadOpportunity(opportunityId)) {
+            return null;
+        }
+        return latestCharge(opportunityId);
+    }
+
+    private static Pix_Charge__c latestCharge(Id opportunityId) {
         List<Pix_Charge__c> rows = [
             SELECT
                 Id,
@@ -112,9 +189,29 @@ public with sharing class PixChargeService {
                 Opportunity__c
             FROM Pix_Charge__c
             WHERE Opportunity__c = :opportunityId
+            WITH SYSTEM_MODE
             ORDER BY CreatedDate DESC
             LIMIT 1
         ];
         return rows.isEmpty() ? null : rows[0];
+    }
+
+    private static Boolean canReadOpportunity(Id opportunityId) {
+        return ![SELECT Id FROM Opportunity WHERE Id = :opportunityId WITH USER_MODE LIMIT 1]
+        .isEmpty();
+    }
+
+    public static Boolean canEditOpportunity(Id opportunityId) {
+        if (opportunityId == null) {
+            return false;
+        }
+        List<UserRecordAccess> rows = [
+            SELECT RecordId, HasEditAccess
+            FROM UserRecordAccess
+            WHERE UserId = :UserInfo.getUserId() AND RecordId = :opportunityId
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+        return !rows.isEmpty() && rows[0].HasEditAccess;
     }
 }

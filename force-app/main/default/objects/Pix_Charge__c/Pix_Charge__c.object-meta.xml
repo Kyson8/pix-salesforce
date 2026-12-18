@@ -14,5 +14,5 @@
         <type>AutoNumber</type>
     </nameField>
     <pluralLabel>PIX Charges</pluralLabel>
-    <sharingModel>ReadWrite</sharingModel>
+    <sharingModel>Private</sharingModel>
 </CustomObject>

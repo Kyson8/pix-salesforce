@@ -34,6 +34,7 @@ public class MockPixProvider implements IPixProvider {
             r.paidAmount = null;
             r.endToEndId = 'E' + providerPaymentId.right(20);
             r.rawEventId = 'mock_event_' + providerPaymentId;
+            r.paidAt = Datetime.now();
         }
         return r;
     }

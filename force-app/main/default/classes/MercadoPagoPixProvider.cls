@@ -60,21 +60,14 @@ public class MercadoPagoPixProvider implements IPixProvider {
         if (res.getStatusCode() >= 300) {
             PixProviderResult err = new PixProviderResult();
             err.providerPaymentId = providerPaymentId;
-            err.status = 'Failed';
             err.errorMessage = 'Mercado Pago HTTP ' + res.getStatusCode() + ': ' + res.getBody();
             return err;
         }
         return parsePayment(res.getBody());
     }
 
-    /** Auth via PIX Settings Access_Token__c (primary) or Named Credential password merge. */
+    /** The Named Credential must expose Password and allow merge fields in HTTP headers. */
     private static void applyAuth(HttpRequest req) {
-        Pix_Settings__c settings = Pix_Settings__c.getInstance();
-        String token = settings != null ? settings.Access_Token__c : null;
-        if (!String.isBlank(token)) {
-            req.setHeader('Authorization', 'Bearer ' + token.trim());
-            return;
-        }
         req.setHeader('Authorization', 'Bearer {!$Credential.Password}');
     }
 
@@ -88,6 +81,9 @@ public class MercadoPagoPixProvider implements IPixProvider {
         r.status = mapStatus(mpStatus);
         if (root.get('transaction_amount') != null) {
             r.paidAmount = Decimal.valueOf(String.valueOf(root.get('transaction_amount')));
+        }
+        if (root.get('date_approved') != null) {
+            r.paidAt = parseIso((String) root.get('date_approved'));
         }
 
         Map<String, Object> poi = (Map<String, Object>) root.get('point_of_interaction');
@@ -118,20 +114,40 @@ public class MercadoPagoPixProvider implements IPixProvider {
         if (mpStatus == 'expired') {
             return 'Expired';
         }
+        if (mpStatus == 'refunded') {
+            return 'Refunded';
+        }
+        if (mpStatus == 'charged_back') {
+            return 'ChargedBack';
+        }
         return 'Pending';
     }
 
+    @TestVisible
     private static Datetime parseIso(String iso) {
         if (String.isBlank(iso)) {
             return null;
         }
-        // 2024-01-01T12:00:00.000-04:00 or Z
-        String normalized = iso.replace('Z', '+0000');
-        if (normalized.length() > 24 && (normalized.contains('+') || normalized.lastIndexOf('-') > 10)) {
-            // Datetime.valueOfGmt prefers yyyy-MM-dd HH:mm:ss
-            String core = normalized.substring(0, 19).replace('T', ' ');
-            return Datetime.valueOfGmt(core);
+        String value = iso.trim();
+        Datetime local = Datetime.valueOfGmt(value.substring(0, 19).replace('T', ' '));
+        if (value.endsWith('Z')) {
+            return local;
         }
-        return Datetime.valueOfGmt(normalized.replace('T', ' ').left(19));
+
+        Integer offsetIndex = value.lastIndexOf('+');
+        if (offsetIndex < 19) {
+            offsetIndex = value.lastIndexOf('-');
+        }
+        if (offsetIndex < 19) {
+            return local;
+        }
+
+        String sign = value.substring(offsetIndex, offsetIndex + 1);
+        String digits = value.substring(offsetIndex + 1).replace(':', '');
+        Integer offsetSeconds =
+            (Integer.valueOf(digits.substring(0, 2)) * 3600 +
+            Integer.valueOf(digits.substring(2, 4)) * 60) *
+            (sign == '-' ? -1 : 1);
+        return local.addSeconds(-offsetSeconds);
     }
 }

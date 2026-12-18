@@ -1,77 +1,121 @@
-public with sharing class PixReconcileService {
+public without sharing class PixReconcileService {
     public static Pix_Charge__c syncCharge(Id chargeId) {
-        Pix_Charge__c charge = [
-            SELECT
-                Id,
-                Amount__c,
-                Status__c,
-                Provider__c,
-                ProviderPaymentId__c,
-                Opportunity__c,
-                EndToEndId__c,
-                PaidAt__c
-            FROM Pix_Charge__c
-            WHERE Id = :chargeId
-            LIMIT 1
-        ];
+        Pix_Charge__c charge = loadCharge(chargeId);
+        assertCanEdit(charge);
+        return syncLoaded(charge);
+    }
 
-        if (charge.Status__c == 'Paid') {
-            return charge;
+    // Internal entry point for the trusted webhook queueable; never expose as AuraEnabled.
+    public static Pix_Charge__c syncChargeSystem(Id chargeId) {
+        Pix_Charge__c charge = loadCharge(chargeId);
+        if (charge == null) {
+            throw new PixChargeService.PixException('PIX charge not found.');
         }
-
-        IPixProvider provider = PixProviderFactory.fromName(charge.Provider__c);
-        PixProviderResult remote = provider.fetchStatus(charge.ProviderPaymentId__c);
-        return applyResult(charge, remote);
+        return syncLoaded(charge);
     }
 
     public static Pix_Charge__c simulateMockPayment(Id chargeId) {
-        Pix_Charge__c charge = [
-            SELECT Id, Provider__c, ProviderPaymentId__c, Status__c, Amount__c, Opportunity__c
-            FROM Pix_Charge__c
-            WHERE Id = :chargeId
-            LIMIT 1
-        ];
+        Pix_Charge__c charge = loadCharge(chargeId);
+        assertCanEdit(charge);
         if (charge.Provider__c != 'Mock') {
             throw new PixChargeService.PixException('Simulate payment is only available for Mock provider.');
         }
+        if (charge.Status__c != 'Pending') {
+            throw new PixChargeService.PixException('Only pending charges can be simulated.');
+        }
         MockPixProvider.markPaid(charge.ProviderPaymentId__c);
-        return syncCharge(charge.Id);
+        return syncLoaded(charge);
+    }
+
+    private static Pix_Charge__c syncLoaded(Pix_Charge__c charge) {
+        if (String.isBlank(charge.ProviderPaymentId__c)) {
+            throw new PixChargeService.PixException('PIX charge has no provider payment id.');
+        }
+        IPixProvider provider = PixProviderFactory.fromName(charge.Provider__c);
+        PixProviderResult remote;
+        try {
+            remote = provider.fetchStatus(charge.ProviderPaymentId__c);
+        } catch (Exception e) {
+            remote = new PixProviderResult();
+            remote.providerPaymentId = charge.ProviderPaymentId__c;
+            remote.errorMessage = String.isBlank(e.getMessage())
+                ? 'Provider status check failed.'
+                : e.getMessage();
+        }
+        return applyResult(charge, remote);
+    }
+
+    private static void assertCanEdit(Pix_Charge__c charge) {
+        if (charge == null || !PixChargeService.canEditOpportunity(charge.Opportunity__c)) {
+            throw new PixChargeService.PixException('PIX charge not found or access denied.');
+        }
     }
 
     public static Pix_Charge__c applyResult(Pix_Charge__c charge, PixProviderResult remote) {
         if (remote == null) {
             return charge;
         }
-        if (!String.isBlank(remote.errorMessage) && remote.status == 'Failed') {
-            charge.LastError__c = remote.errorMessage;
-            charge.Status__c = 'Failed';
-            update charge;
-            return charge;
+        Pix_Charge__c current = lockCharge(charge.Id);
+        if (current == null) {
+            throw new PixChargeService.PixException('PIX charge not found.');
+        }
+
+        if (!String.isBlank(remote.errorMessage)) {
+            current.LastError__c = remote.errorMessage;
+            if (
+                remote.status == 'Failed' &&
+                current.Status__c == charge.Status__c &&
+                !isFinalStatus(current.Status__c)
+            ) {
+                current.Status__c = 'Failed';
+            }
+            update as system current;
+            return loadCharge(current.Id);
         }
 
         if (remote.status == 'Paid') {
-            if (remote.paidAmount != null && remote.paidAmount != charge.Amount__c) {
-                charge.Status__c = 'Divergent';
-                charge.LastError__c =
+            if (current.Status__c == 'Refunded' || current.Status__c == 'ChargedBack') {
+                return current;
+            }
+            if (remote.paidAmount != null && remote.paidAmount != current.Amount__c) {
+                current.Status__c = 'Divergent';
+                current.LastError__c =
                     'Paid amount ' +
                     remote.paidAmount +
                     ' differs from charge ' +
-                    charge.Amount__c;
-                update charge;
-                return charge;
+                    current.Amount__c;
+                update as system current;
+                return loadCharge(current.Id);
             }
-            markPaid(charge, remote);
+            markPaid(current, remote);
+        } else if (remote.status == 'Refunded' || remote.status == 'ChargedBack') {
+            current.Status__c = remote.status;
+            current.LastError__c = null;
+            update as system current;
         } else if (remote.status == 'Expired' || remote.status == 'Failed' || remote.status == 'Pending') {
-            charge.Status__c = remote.status;
+            // Do not let a slow, stale response overwrite a newer terminal state.
+            if (current.Status__c != charge.Status__c || isFinalStatus(current.Status__c)) {
+                return current;
+            }
+            current.Status__c = remote.status;
+            current.LastError__c = null;
             if (!String.isBlank(remote.copyPaste)) {
-                charge.CopyPaste__c = remote.copyPaste;
+                current.CopyPaste__c = remote.copyPaste;
             }
             if (!String.isBlank(remote.qrBase64)) {
-                charge.QrBase64__c = remote.qrBase64;
+                current.QrBase64__c = remote.qrBase64;
             }
-            update charge;
+            update as system current;
         }
-        return [
+        return loadCharge(current.Id);
+    }
+
+    private static Boolean isFinalStatus(String status) {
+        return status == 'Paid' || status == 'Refunded' || status == 'ChargedBack';
+    }
+
+    private static Pix_Charge__c lockCharge(Id chargeId) {
+        List<Pix_Charge__c> rows = [
             SELECT
                 Id,
                 Name,
@@ -87,8 +131,36 @@ public with sharing class PixReconcileService {
                 LastError__c,
                 Opportunity__c
             FROM Pix_Charge__c
-            WHERE Id = :charge.Id
+            WHERE Id = :chargeId
+            WITH SYSTEM_MODE
+            LIMIT 1
+            FOR UPDATE
         ];
+        return rows.isEmpty() ? null : rows[0];
+    }
+
+    private static Pix_Charge__c loadCharge(Id chargeId) {
+        List<Pix_Charge__c> rows = [
+            SELECT
+                Id,
+                Name,
+                Amount__c,
+                Status__c,
+                CopyPaste__c,
+                QrBase64__c,
+                Provider__c,
+                ProviderPaymentId__c,
+                EndToEndId__c,
+                ExpiresAt__c,
+                PaidAt__c,
+                LastError__c,
+                Opportunity__c
+            FROM Pix_Charge__c
+            WHERE Id = :chargeId
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+        return rows.isEmpty() ? null : rows[0];
     }
 
     private static void markPaid(Pix_Charge__c charge, PixProviderResult remote) {
@@ -100,30 +172,52 @@ public with sharing class PixReconcileService {
             SELECT Id
             FROM Pix_Transaction__c
             WHERE ExternalEventId__c = :eventId
+            WITH SYSTEM_MODE
             LIMIT 1
         ];
         if (!existing.isEmpty() && charge.Status__c == 'Paid') {
+            if (charge.LastError__c != null) {
+                charge.LastError__c = null;
+                update as system charge;
+            }
             return;
         }
 
+        if (charge.Opportunity__c != null) {
+            List<Pix_Charge__c> otherPaid = [
+                SELECT Id
+                FROM Pix_Charge__c
+                WHERE Opportunity__c = :charge.Opportunity__c AND Id != :charge.Id AND Status__c = 'Paid'
+                WITH SYSTEM_MODE
+                LIMIT 1
+            ];
+            if (!otherPaid.isEmpty()) {
+                charge.Status__c = 'Divergent';
+                charge.LastError__c = 'Another PIX charge is already paid for this Opportunity.';
+                update as system charge;
+                return;
+            }
+        }
+
         charge.Status__c = 'Paid';
-        charge.PaidAt__c = Datetime.now();
+        charge.PaidAt__c = remote.paidAt != null ? remote.paidAt : Datetime.now();
         charge.EndToEndId__c = remote.endToEndId;
         charge.LastError__c = null;
-        update charge;
+        update as system charge;
 
         if (existing.isEmpty()) {
-            insert new Pix_Transaction__c(
+            Pix_Transaction__c txn = new Pix_Transaction__c(
                 Pix_Charge__c = charge.Id,
                 Amount__c = charge.Amount__c,
                 EndToEndId__c = remote.endToEndId,
                 ExternalEventId__c = eventId
             );
+            insert as system txn;
         }
 
         if (charge.Opportunity__c != null) {
-            update new Opportunity(Id = charge.Opportunity__c, StageName = 'Closed Won');
+            Opportunity opp = new Opportunity(Id = charge.Opportunity__c, StageName = 'Closed Won');
+            update as system opp;
         }
     }
-
 }

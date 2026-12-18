@@ -1,14 +1,33 @@
 @IsTest
 private class PixChargeServiceTest {
+    @TestSetup
+    static void setupLimitedUser() {
+        List<Profile> profiles = [
+            SELECT Id
+            FROM Profile
+            WHERE Name IN ('Standard User', 'Usuário Padrão')
+            LIMIT 1
+        ];
+        System.assert(!profiles.isEmpty(), 'A standard non-admin profile is required.');
+        User user = new User(
+            Alias = 'pixusr',
+            Email = 'pix.test@example.com',
+            EmailEncodingKey = 'UTF-8',
+            LastName = 'PIX Test',
+            LanguageLocaleKey = 'en_US',
+            LocaleSidKey = 'en_US',
+            ProfileId = profiles[0].Id,
+            TimeZoneSidKey = 'America/Sao_Paulo',
+            UserName = 'pix.test.' + String.valueOf(DateTime.now().getTime()) + '@example.com'
+        );
+        insert user;
+        PermissionSet permissionSet = [SELECT Id FROM PermissionSet WHERE Name = 'Pix_User' LIMIT 1];
+        insert new PermissionSetAssignment(AssigneeId = user.Id, PermissionSetId = permissionSet.Id);
+    }
+
     @IsTest
     static void mockCreateAndSimulatePayment() {
-        Opportunity opp = new Opportunity(
-            Name = 'PIX Test',
-            StageName = 'Prospecting',
-            CloseDate = Date.today().addDays(7),
-            Amount = 150.50
-        );
-        insert opp;
+        Opportunity opp = newOpportunity(150.50);
 
         Test.startTest();
         Pix_Charge__c charge = PixChargeService.createForOpportunity(opp.Id);
@@ -27,32 +46,27 @@ private class PixChargeServiceTest {
             [SELECT COUNT() FROM Pix_Transaction__c WHERE Pix_Charge__c = :charge.Id]
         );
 
-        // idempotent second sync
+        // Idempotent second sync; simulating again must not work after settlement.
         Pix_Charge__c again = PixReconcileService.syncCharge(charge.Id);
         System.assertEquals('Paid', again.Status__c);
         System.assertEquals(
             1,
             [SELECT COUNT() FROM Pix_Transaction__c WHERE Pix_Charge__c = :charge.Id]
         );
+        try {
+            PixReconcileService.simulateMockPayment(charge.Id);
+            System.assert(false, 'A paid charge must not be simulated again.');
+        } catch (PixChargeService.PixException expected) {
+            System.assert(expected.getMessage().contains('pending'));
+        }
     }
 
     @IsTest
     static void mercadoPagoCreateUsesCallout() {
-        Opportunity opp = new Opportunity(
-            Name = 'PIX MP',
-            StageName = 'Prospecting',
-            CloseDate = Date.today().addDays(7),
-            Amount = 10
-        );
-        insert opp;
+        Opportunity opp = newOpportunity(10);
+        saveSettings('MercadoPago');
 
-        Pix_Settings__c settings = new Pix_Settings__c(
-            SetupOwnerId = UserInfo.getOrganizationId(),
-            Provider__c = 'MercadoPago'
-        );
-        upsert settings;
-
-        Test.setMock(HttpCalloutMock.class, new MercadoPagoHttpMock());
+        Test.setMock(HttpCalloutMock.class, new JsonHttpMock(200, pendingBody(12345, 10)));
         Test.startTest();
         Pix_Charge__c charge = PixChargeService.createForOpportunity(opp.Id);
         Test.stopTest();
@@ -64,23 +78,10 @@ private class PixChargeServiceTest {
 
     @IsTest
     static void mercadoPagoSyncMarksPaid() {
-        Opportunity opp = new Opportunity(
-            Name = 'PIX MP Sync',
-            StageName = 'Prospecting',
-            CloseDate = Date.today().addDays(7),
-            Amount = 10
-        );
-        insert opp;
-        Pix_Charge__c charge = new Pix_Charge__c(
-            Opportunity__c = opp.Id,
-            Amount__c = 10,
-            Status__c = 'Pending',
-            Provider__c = 'MercadoPago',
-            ProviderPaymentId__c = '12345'
-        );
-        insert charge;
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c charge = insertCharge(opp.Id, 10, 'MercadoPago', '12345', 'Pending');
 
-        Test.setMock(HttpCalloutMock.class, new MercadoPagoHttpMock());
+        Test.setMock(HttpCalloutMock.class, new JsonHttpMock(200, approvedBody(12345, 10)));
         Test.startTest();
         Pix_Charge__c synced = PixReconcileService.syncCharge(charge.Id);
         Test.stopTest();
@@ -89,21 +90,10 @@ private class PixChargeServiceTest {
 
     @IsTest
     static void mercadoPagoApprovedAtCreateSettles() {
-        Opportunity opp = new Opportunity(
-            Name = 'PIX MP Instant',
-            StageName = 'Prospecting',
-            CloseDate = Date.today().addDays(7),
-            Amount = 10
-        );
-        insert opp;
+        Opportunity opp = newOpportunity(10);
+        saveSettings('MercadoPago');
 
-        Pix_Settings__c settings = new Pix_Settings__c(
-            SetupOwnerId = UserInfo.getOrganizationId(),
-            Provider__c = 'MercadoPago'
-        );
-        upsert settings;
-
-        Test.setMock(HttpCalloutMock.class, new MercadoPagoApprovedCreateMock());
+        Test.setMock(HttpCalloutMock.class, new JsonHttpMock(200, approvedBody(99901, 10)));
         Test.startTest();
         Pix_Charge__c charge = PixChargeService.createForOpportunity(opp.Id);
         Test.stopTest();
@@ -119,71 +109,396 @@ private class PixChargeServiceTest {
     }
 
     @IsTest
-    static void createDedupesByProviderPaymentId() {
-        Opportunity opp = new Opportunity(
-            Name = 'PIX Dedupe',
-            StageName = 'Prospecting',
-            CloseDate = Date.today().addDays(7),
-            Amount = 10
-        );
-        insert opp;
+    static void secondGenerateReusesActiveCharge() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c first = PixChargeService.createForOpportunity(opp.Id);
 
-        Pix_Settings__c settings = new Pix_Settings__c(
-            SetupOwnerId = UserInfo.getOrganizationId(),
-            Provider__c = 'MercadoPago'
-        );
-        upsert settings;
-
-        // Seed the row the provider will return; create must reuse it (no second insert).
-        Pix_Charge__c existing = new Pix_Charge__c(
-            Opportunity__c = opp.Id,
-            Amount__c = 10,
-            Status__c = 'Pending',
-            Provider__c = 'MercadoPago',
-            ProviderPaymentId__c = '12345',
-            CopyPaste__c = 'seed-pix'
-        );
-        insert existing;
-
-        Test.setMock(HttpCalloutMock.class, new MercadoPagoHttpMock());
         Test.startTest();
-        Pix_Charge__c again = PixChargeService.createForOpportunity(opp.Id);
+        Pix_Charge__c second = PixChargeService.createForOpportunity(opp.Id);
         Test.stopTest();
 
-        System.assertEquals(existing.Id, again.Id);
-        System.assertEquals('12345', again.ProviderPaymentId__c);
+        System.assertEquals(first.Id, second.Id);
         System.assertEquals(
             1,
             [SELECT COUNT() FROM Pix_Charge__c WHERE Opportunity__c = :opp.Id]
         );
     }
 
-    private class MercadoPagoHttpMock implements HttpCalloutMock {
+    @IsTest
+    static void providerPaymentIdIsUnique() {
+        Opportunity opp = newOpportunity(10);
+        insertCharge(opp.Id, 10, 'MercadoPago', 'same-payment', 'Pending');
+
+        try {
+            insertCharge(opp.Id, 10, 'MercadoPago', 'same-payment', 'Pending');
+            System.assert(false, 'Provider payment id must be unique.');
+        } catch (DmlException expected) {
+            System.assertEquals(StatusCode.DUPLICATE_VALUE, expected.getDmlType(0));
+        }
+    }
+
+    @IsTest
+    static void closedOpportunityIsRejected() {
+        Opportunity opp = new Opportunity(
+            Name = 'PIX Closed',
+            StageName = 'Closed Lost',
+            CloseDate = Date.today().addDays(7),
+            Amount = 10
+        );
+        insert opp;
+
+        try {
+            PixChargeService.createForOpportunity(opp.Id);
+            System.assert(false, 'A closed Opportunity must not accept a PIX charge.');
+        } catch (PixChargeService.PixException expected) {
+            System.assert(expected.getMessage().contains('closed'));
+        }
+        System.assertEquals(
+            0,
+            [SELECT COUNT() FROM Pix_Charge__c WHERE Opportunity__c = :opp.Id]
+        );
+    }
+
+    @IsTest
+    static void zeroAmountOpportunityIsRejected() {
+        Opportunity opp = newOpportunity(0);
+
+        try {
+            PixChargeService.createForOpportunity(opp.Id);
+            System.assert(false, 'A zero amount must not create a charge.');
+        } catch (PixChargeService.PixException expected) {
+            System.assert(expected.getMessage().contains('greater than zero'));
+        }
+    }
+
+    @IsTest
+    static void providerPaymentFromAnotherOpportunityIsRejected() {
+        Opportunity opp = newOpportunity(10);
+        Opportunity otherOpp = newOpportunity(10);
+        insertCharge(otherOpp.Id, 10, 'MercadoPago', '999', 'Expired');
+        saveSettings('MercadoPago');
+        Test.setMock(HttpCalloutMock.class, new JsonHttpMock(200, pendingBody(999, 10)));
+
+        Test.startTest();
+        try {
+            PixChargeService.createForOpportunity(opp.Id);
+            System.assert(false, 'A payment from another Opportunity must not be reused.');
+        } catch (PixChargeService.PixException expected) {
+            System.assert(expected.getMessage().contains('another Opportunity'));
+        }
+        Test.stopTest();
+
+        System.assertEquals(
+            0,
+            [SELECT COUNT() FROM Pix_Charge__c WHERE Opportunity__c = :opp.Id]
+        );
+    }
+
+    @IsTest
+    static void expiredChargeWithSameProviderPaymentIsReused() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c expired = insertCharge(opp.Id, 10, 'MercadoPago', '12345', 'Expired');
+        saveSettings('MercadoPago');
+        Test.setMock(HttpCalloutMock.class, new JsonHttpMock(200, pendingBody(12345, 10)));
+
+        Test.startTest();
+        Pix_Charge__c reused = PixChargeService.createForOpportunity(opp.Id);
+        Test.stopTest();
+
+        System.assertEquals(expired.Id, reused.Id);
+        System.assertEquals(
+            1,
+            [SELECT COUNT() FROM Pix_Charge__c WHERE Opportunity__c = :opp.Id]
+        );
+    }
+
+    @IsTest
+    static void transientFetchErrorKeepsPending() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c charge = insertCharge(opp.Id, 10, 'MercadoPago', '12345', 'Pending');
+        ErrorThenPendingMock mock = new ErrorThenPendingMock();
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        Pix_Charge__c unreachable = PixReconcileService.syncCharge(charge.Id);
+        Test.stopTest();
+        System.assertEquals('Pending', unreachable.Status__c);
+        System.assert(unreachable.LastError__c.contains('503'));
+        System.assertEquals(1, mock.callCount);
+    }
+
+    @IsTest
+    static void queueableRetriesAfterTransientError() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c charge = insertCharge(opp.Id, 10, 'MercadoPago', '12345', 'Pending');
+        ErrorThenPendingMock mock = new ErrorThenPendingMock();
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        System.AsyncOptions options = new System.AsyncOptions();
+        options.MaximumQueueableStackDepth = 5;
+        System.enqueueJob(new PixReconcileQueueable(charge.Id), options);
+        Test.stopTest();
+
+        Pix_Charge__c current = PixChargeService.getLatestForOpportunity(opp.Id);
+        System.assertEquals('Pending', current.Status__c);
+        System.assertEquals(null, current.LastError__c);
+        System.assertEquals(2, mock.callCount);
+    }
+
+    @IsTest
+    static void successfulPendingSyncClearsLastError() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c charge = insertCharge(opp.Id, 10, 'MercadoPago', '12345', 'Pending');
+        charge.LastError__c = 'old error';
+        update charge;
+        Test.setMock(HttpCalloutMock.class, new JsonHttpMock(200, pendingBody(12345, 10)));
+
+        Test.startTest();
+        Pix_Charge__c refreshed = PixReconcileService.syncCharge(charge.Id);
+        Test.stopTest();
+
+        System.assertEquals('Pending', refreshed.Status__c);
+        System.assertEquals(null, refreshed.LastError__c);
+    }
+
+    @IsTest
+    static void successfulPaidSyncClearsLastError() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c charge = PixChargeService.createForOpportunity(opp.Id);
+        Pix_Charge__c paid = PixReconcileService.simulateMockPayment(charge.Id);
+        paid.LastError__c = 'old error';
+        update paid;
+
+        Pix_Charge__c refreshed = PixReconcileService.syncCharge(paid.Id);
+
+        System.assertEquals('Paid', refreshed.Status__c);
+        System.assertEquals(null, refreshed.LastError__c);
+    }
+
+    @IsTest
+    static void stalePendingResultDoesNotDowngradePaid() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c stale = PixChargeService.createForOpportunity(opp.Id);
+        Pix_Charge__c paid = PixReconcileService.simulateMockPayment(stale.Id);
+        Datetime paidAt = paid.PaidAt__c;
+
+        Test.startTest();
+        PixReconcileService.applyResult(
+            stale,
+            PixProviderResult.pending(stale.ProviderPaymentId__c, stale.CopyPaste__c, null, null)
+        );
+        Test.stopTest();
+
+        Pix_Charge__c current = PixChargeService.getLatestForOpportunity(opp.Id);
+        System.assertEquals('Paid', current.Status__c);
+        System.assertEquals(paidAt, current.PaidAt__c);
+        System.assertEquals(
+            1,
+            [SELECT COUNT() FROM Pix_Transaction__c WHERE Pix_Charge__c = :stale.Id]
+        );
+        System.assertEquals(
+            'Closed Won',
+            [SELECT StageName FROM Opportunity WHERE Id = :opp.Id].StageName
+        );
+    }
+
+    @IsTest
+    static void divergentPaymentIsNotSettled() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c charge = insertCharge(opp.Id, 10, 'MercadoPago', '12345', 'Pending');
+        Test.setMock(HttpCalloutMock.class, new JsonHttpMock(200, approvedBody(12345, 9)));
+
+        Test.startTest();
+        Pix_Charge__c result = PixReconcileService.syncCharge(charge.Id);
+        Test.stopTest();
+
+        System.assertEquals('Divergent', result.Status__c);
+        System.assert(result.LastError__c.contains('differs'));
+        System.assertEquals(
+            0,
+            [SELECT COUNT() FROM Pix_Transaction__c WHERE Pix_Charge__c = :charge.Id]
+        );
+        System.assertEquals('Prospecting', [SELECT StageName FROM Opportunity WHERE Id = :opp.Id].StageName);
+    }
+
+    @IsTest
+    static void paidChargeCanSyncAndDetectRefund() {
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c charge = insertCharge(opp.Id, 10, 'MercadoPago', '12345', 'Paid');
+        charge.PaidAt__c = Datetime.now();
+        update charge;
+        insert new Pix_Transaction__c(
+            Pix_Charge__c = charge.Id,
+            Amount__c = 10,
+            ExternalEventId__c = '12345'
+        );
+        Test.setMock(HttpCalloutMock.class, new JsonHttpMock(200, '{"id":12345,"status":"refunded","transaction_amount":10}'));
+
+        Test.startTest();
+        Pix_Charge__c refunded = PixReconcileService.syncCharge(charge.Id);
+        Test.stopTest();
+
+        System.assertEquals('Refunded', refunded.Status__c);
+        System.assertEquals('Refunded', MercadoPagoPixProvider.parsePayment('{"id":1,"status":"refunded"}').status);
+        System.assertEquals('ChargedBack', MercadoPagoPixProvider.parsePayment('{"id":1,"status":"charged_back"}').status);
+    }
+
+    @IsTest
+    static void providerPaidAtAndTimezoneAreParsed() {
+        Datetime expected = Datetime.valueOfGmt('2024-01-01 16:00:00');
+        System.assertEquals(
+            expected,
+            MercadoPagoPixProvider.parseIso('2024-01-01T12:00:00.000-04:00')
+        );
+        System.assertEquals(
+            Datetime.valueOfGmt('2024-01-01 06:30:00'),
+            MercadoPagoPixProvider.parseIso('2024-01-01T12:00:00+05:30')
+        );
+        System.assertEquals(
+            expected,
+            MercadoPagoPixProvider.parseIso('2024-01-01T16:00:00Z')
+        );
+
+        PixProviderResult approved = MercadoPagoPixProvider.parsePayment(
+            '{"id":12345,"status":"approved","transaction_amount":10,' +
+                '"date_approved":"2024-01-01T12:00:00.000-04:00"}'
+        );
+        System.assertEquals(expected, approved.paidAt);
+
+        Opportunity opp = newOpportunity(10);
+        Pix_Charge__c charge = insertCharge(opp.Id, 10, 'MercadoPago', '12345', 'Pending');
+        Pix_Charge__c paid = PixReconcileService.applyResult(charge, approved);
+        System.assertEquals('Paid', paid.Status__c);
+        System.assertEquals(expected, paid.PaidAt__c);
+    }
+
+    @IsTest
+    static void pixUserCanUsePanelButCannotEditFinancialRecords() {
+        User pixUser = [SELECT Id FROM User WHERE Alias = 'pixusr' LIMIT 1];
+        Opportunity opp = new Opportunity(
+            Name = 'PIX Limited User',
+            StageName = 'Prospecting',
+            CloseDate = Date.today().addDays(7),
+            Amount = 10,
+            OwnerId = pixUser.Id
+        );
+        insert opp;
+
+        Test.startTest();
+        System.runAs(pixUser) {
+            Pix_Charge__c charge = PixChargeService.createForOpportunity(opp.Id);
+
+            try {
+                charge.Status__c = 'Paid';
+                update charge;
+                System.assert(false, 'Pix_User must not edit a charge directly.');
+            } catch (Exception expected) {
+                System.assert(
+                    expected.getMessage().contains('not allowed') ||
+                    expected.getMessage().contains('insufficient') ||
+                    expected.getMessage().contains('access'),
+                    'Unexpected error: ' + expected.getMessage()
+                );
+            }
+
+            Pix_Charge__c paid = PixReconcileService.simulateMockPayment(charge.Id);
+            System.assertEquals('Paid', paid.Status__c);
+        }
+        Test.stopTest();
+
+        System.assertEquals(
+            'Closed Won',
+            [SELECT StageName FROM Opportunity WHERE Id = :opp.Id].StageName
+        );
+    }
+
+    private static Opportunity newOpportunity(Decimal amount) {
+        Opportunity opp = new Opportunity(
+            Name = 'PIX Test',
+            StageName = 'Prospecting',
+            CloseDate = Date.today().addDays(7),
+            Amount = amount
+        );
+        insert opp;
+        return opp;
+    }
+
+    private static Pix_Charge__c insertCharge(
+        Id opportunityId,
+        Decimal amount,
+        String provider,
+        String providerPaymentId,
+        String status
+    ) {
+        Pix_Charge__c charge = new Pix_Charge__c(
+            Opportunity__c = opportunityId,
+            Amount__c = amount,
+            Provider__c = provider,
+            ProviderPaymentId__c = providerPaymentId,
+            Status__c = status,
+            CopyPaste__c = '000201pix-test',
+            QrBase64__c = 'abc'
+        );
+        insert charge;
+        return charge;
+    }
+
+    private static void saveSettings(String provider) {
+        upsert new Pix_Settings__c(
+            SetupOwnerId = UserInfo.getOrganizationId(),
+            Provider__c = provider
+        );
+    }
+
+    private static String pendingBody(Integer paymentId, Decimal amount) {
+        return '{"id":' +
+            paymentId +
+            ',"status":"pending","transaction_amount":' +
+            amount +
+            ',"point_of_interaction":{"transaction_data":{"qr_code":"000201pix-demo","qr_code_base64":"abc"}}}';
+    }
+
+    private static String approvedBody(Integer paymentId, Decimal amount) {
+        return '{"id":' +
+            paymentId +
+            ',"status":"approved","transaction_amount":' +
+            amount +
+            ',"point_of_interaction":{"transaction_data":{"qr_code":"000201pix-demo","qr_code_base64":"abc"}}}';
+    }
+
+    private class JsonHttpMock implements HttpCalloutMock {
+        private final Integer statusCode;
+        private final String body;
+
+        JsonHttpMock(Integer statusCode, String body) {
+            this.statusCode = statusCode;
+            this.body = body;
+        }
+
         public HTTPResponse respond(HTTPRequest req) {
             HttpResponse res = new HttpResponse();
             res.setHeader('Content-Type', 'application/json');
-            res.setStatusCode(200);
-            Boolean approved = req.getMethod() == 'GET';
-            String status = approved ? 'approved' : 'pending';
-            res.setBody(
-                '{"id":12345,"status":"' +
-                    status +
-                    '","transaction_amount":10,' +
-                    '"point_of_interaction":{"transaction_data":{"qr_code":"000201pix-demo","qr_code_base64":"abc"}}}'
-            );
+            res.setStatusCode(statusCode);
+            res.setBody(body);
             return res;
         }
     }
 
-    private class MercadoPagoApprovedCreateMock implements HttpCalloutMock {
+    private class ErrorThenPendingMock implements HttpCalloutMock {
+        Integer callCount = 0;
+
         public HTTPResponse respond(HTTPRequest req) {
+            callCount++;
             HttpResponse res = new HttpResponse();
             res.setHeader('Content-Type', 'application/json');
-            res.setStatusCode(200);
-            res.setBody(
-                '{"id":99901,"status":"approved","transaction_amount":10,' +
-                    '"point_of_interaction":{"transaction_data":{"qr_code":"000201pix-demo","qr_code_base64":"abc"}}}'
-            );
+            if (callCount == 1) {
+                res.setStatusCode(503);
+                res.setBody('{"message":"temporarily unavailable"}');
+            } else {
+                res.setStatusCode(200);
+                res.setBody(pendingBody(12345, 10));
+            }
             return res;
         }
     }

@@ -53,15 +53,15 @@ Capturas de exemplo com Mercado Pago (no Mock o provider não envia imagem de QR
 ## Mercado Pago (opcional)
 
 1. Setup → Custom Settings → **PIX Settings** → Manage → New (nível Organization)  
-   - `Provider` = `MercadoPago`  
-   - `Access Token` (opcional, até 255 chars): cole o token `APP_USR-...` da org — **nunca no Git**
+   - `Provider` = `MercadoPago`
 2. Named Credential com nome exato **`MercadoPago`**  
    - URL: `https://api.mercadopago.com` (obrigatória para o callout)  
-   - Auth: Bearer via merge field / senha da NC (desmarque “Generate Authorization Header” se usar Password legacy)  
-   - Se o token tiver **mais de 255** caracteres: deixe `Access Token` do Settings vazio e coloque o token inteiro na senha da Named Credential
+   - Coloque o token `APP_USR-...` no campo de senha da Named Credential, com **Allow Merge Fields in HTTP Header** habilitado. O Apex envia `Authorization: Bearer {!$Credential.Password}`; se a NC também gerar o cabeçalho, desmarque **Generate Authorization Header** para não duplicá-lo.
 3. **Gerar PIX** de novo na Opportunity (não reutilize QR antigo)  
 4. Depois do pagamento: **Sincronizar** no painel (caminho recomendado; sem Site)  
 5. Webhook (opcional): `POST /services/apexrest/pix/webhook/mercadopago` — **sem verificação de assinatura**; não exponha em Site público até assinar. Prefira **Sincronizar**.
+
+Se você já tinha implantado uma versão anterior, apague o antigo campo **Access Token** em Object Manager e rotacione o token: o deploy não remove sozinho um campo de Custom Setting que deixou de existir no repositório. Estornos e chargebacks atualizam a cobrança para `Refunded`/`ChargedBack`; a Opportunity não é reaberta automaticamente.
 
 **Sobre este adapter:** o Mercado Pago no repo é um **exemplo/demo**. O payer no código é placeholder (não use como integração de produção com dados reais de cliente). QR com credenciais de **teste** não passa no app do banco. Token só na org, nunca em issue/PR/Git.
 
@@ -69,6 +69,14 @@ Capturas de exemplo com Mercado Pago (no Mock o provider não envia imagem de QR
 
 ```bash
 sf apex run test --tests PixChargeServiceTest --result-format human --wait 10 --target-org pix-de
+```
+
+Para os testes do painel e lint (opcional, uma vez):
+
+```bash
+npm install
+npm test
+npm run lint
 ```
 
 ## Estrutura
@@ -81,6 +89,8 @@ sf apex run test --tests PixChargeServiceTest --result-format human --wait 10 --
 | `MockPixProvider` / `MercadoPagoPixProvider` | PSP |
 | `pixQrPanel` | UI Lightning |
 | `PixWebhookRest` | Webhook MP |
+
+`Pix_User` dá leitura aos objetos PIX; as mudanças de estado passam pelo Apex. Cobranças e transações são `Private`, e o painel só devolve uma cobrança para quem pode ver a Opportunity.
 
 ## Contribuir / segurança
 

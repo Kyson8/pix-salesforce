@@ -5,6 +5,7 @@ public class PixProviderResult {
     public String status;
     public Datetime expiresAt;
     public String endToEndId;
+    public Datetime paidAt;
     public Decimal paidAmount;
     public String rawEventId;
     public String errorMessage;
