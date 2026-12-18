@@ -9,6 +9,7 @@ public without sharing class PixChargeService {
             WHERE Id = :opportunityId
             WITH USER_MODE
             LIMIT 1
+            FOR UPDATE
         ];
         if (opportunities.isEmpty()) {
             throw new PixException('Opportunity not found or access denied.');
@@ -24,14 +25,14 @@ public without sharing class PixChargeService {
             throw new PixException('Opportunity Amount must be greater than zero.');
         }
 
-        // Count first so concurrent creates without an active row use the same PSP key.
+        IPixProvider provider = PixProviderFactory.getProvider();
+        // The Opportunity lock also covers the PSP call, so no other create can pass this check.
         String idempotencyKey = buildIdempotencyKey(opportunityId);
-        Pix_Charge__c blocking = findBlockingCharge(opportunityId);
+        Pix_Charge__c blocking = findBlockingCharge(opportunityId, provider.getName());
         if (blocking != null) {
             return blocking;
         }
 
-        IPixProvider provider = PixProviderFactory.getProvider();
         PixProviderResult result = provider.createCharge(
             opp.Amount,
             'Opportunity ' + opp.Name,
@@ -61,7 +62,7 @@ public without sharing class PixChargeService {
         );
         if (charge.Status__c == 'Failed') {
             insert as system charge;
-            throw new PixException(result.errorMessage);
+            return loadCharge(charge.Id);
         }
         // Persist first; if provider already returned Paid, settle via the same path as sync.
         if (charge.Status__c == 'Paid') {
@@ -87,7 +88,7 @@ public without sharing class PixChargeService {
         if (result.status == 'Paid') {
             return PixReconcileService.applyResult(charge, result);
         }
-        return getLatestForOpportunity(opportunityId);
+        return loadCharge(charge.Id);
     }
 
     private static Pix_Charge__c reuseExisting(
@@ -114,7 +115,8 @@ public without sharing class PixChargeService {
         return String.valueOf(opportunityId) + '-' + String.valueOf(attempt);
     }
 
-    private static Pix_Charge__c findBlockingCharge(Id opportunityId) {
+    private static Pix_Charge__c findBlockingCharge(Id opportunityId, String providerName) {
+        Datetime now = Datetime.now();
         List<Pix_Charge__c> rows = [
             SELECT
                 Id,
@@ -131,7 +133,11 @@ public without sharing class PixChargeService {
                 LastError__c,
                 Opportunity__c
             FROM Pix_Charge__c
-            WHERE Opportunity__c = :opportunityId AND Status__c NOT IN ('Expired', 'Failed')
+            WHERE
+                Opportunity__c = :opportunityId
+                AND Status__c NOT IN ('Expired', 'Failed')
+                AND (Status__c NOT IN ('Draft', 'Pending') OR ExpiresAt__c = null OR ExpiresAt__c > :now)
+                AND (Provider__c = :providerName OR Provider__c != 'Mock')
             WITH SYSTEM_MODE
             ORDER BY CreatedDate DESC
             LIMIT 1
@@ -190,7 +196,31 @@ public without sharing class PixChargeService {
             FROM Pix_Charge__c
             WHERE Opportunity__c = :opportunityId
             WITH SYSTEM_MODE
-            ORDER BY CreatedDate DESC
+            ORDER BY CreatedDate DESC, Id DESC
+            LIMIT 1
+        ];
+        return rows.isEmpty() ? null : rows[0];
+    }
+
+    private static Pix_Charge__c loadCharge(Id chargeId) {
+        List<Pix_Charge__c> rows = [
+            SELECT
+                Id,
+                Name,
+                Amount__c,
+                Status__c,
+                CopyPaste__c,
+                QrBase64__c,
+                Provider__c,
+                ProviderPaymentId__c,
+                EndToEndId__c,
+                ExpiresAt__c,
+                PaidAt__c,
+                LastError__c,
+                Opportunity__c
+            FROM Pix_Charge__c
+            WHERE Id = :chargeId
+            WITH SYSTEM_MODE
             LIMIT 1
         ];
         return rows.isEmpty() ? null : rows[0];

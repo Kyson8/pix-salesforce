@@ -3,6 +3,7 @@ import PixQrPanel from 'c/pixQrPanel';
 import { getRecord } from 'lightning/uiRecordApi';
 import getActiveProvider from '@salesforce/apex/PixChargeController.getActiveProvider';
 import getLatestCharge from '@salesforce/apex/PixChargeController.getLatestCharge';
+import generateCharge from '@salesforce/apex/PixChargeController.generateCharge';
 import syncCharge from '@salesforce/apex/PixChargeController.syncCharge';
 import simulatePayment from '@salesforce/apex/PixChargeController.simulatePayment';
 
@@ -66,15 +67,22 @@ function charge(status, extra = {}) {
     };
 }
 
-async function render({ chargeData, status = 'Pending', oppClosed = false, amount = 10 } = {}) {
+async function render({
+    chargeData,
+    status = 'Pending',
+    oppClosed = false,
+    amount = 10,
+    provider = 'Mock',
+    recordId = '006bm000000000000001AAA'
+} = {}) {
     clearDocument();
     getLatestCharge.mockResolvedValue(
         chargeData !== undefined ? chargeData : status ? charge(status) : null
     );
     const element = createElement('c-pix-qr-panel', { is: PixQrPanel });
-    element.recordId = '006bm000000000000001AAA';
+    element.recordId = recordId;
     document.body.appendChild(element);
-    getActiveProvider.emit('Mock');
+    getActiveProvider.emit(provider);
     getRecord.emit({
         fields: {
             Amount: { value: amount },
@@ -103,7 +111,15 @@ describe('pixQrPanel payment states', () => {
         expect(pending.shadowRoot.querySelector('.emv')).not.toBeNull();
         expect(button(pending, 'Copiar código')).toBeTruthy();
 
-        const hiddenStates = ['Failed', 'Expired', 'Divergent', 'Refunded', 'ChargedBack', 'Paid'];
+        const hiddenStates = [
+            'Failed',
+            'Expired',
+            'Divergent',
+            'Refunded',
+            'ChargedBack',
+            'PartiallyRefunded',
+            'Paid'
+        ];
         for (const status of hiddenStates) {
             // eslint-disable-next-line no-await-in-loop
             const element = await render({ status });
@@ -118,7 +134,14 @@ describe('pixQrPanel payment states', () => {
         expect(button(await render({ status: 'Expired' }), 'Gerar novo')).toBeTruthy();
         expect(button(await render({ status: 'Failed' }), 'Gerar novo')).toBeTruthy();
 
-        const blockedStates = ['Pending', 'Divergent', 'Paid', 'Refunded', 'ChargedBack'];
+        const blockedStates = [
+            'Pending',
+            'Divergent',
+            'Paid',
+            'Refunded',
+            'ChargedBack',
+            'PartiallyRefunded'
+        ];
         for (const status of blockedStates) {
             // eslint-disable-next-line no-await-in-loop
             expect(button(await render({ status }), 'Gerar novo')).toBeFalsy();
@@ -127,6 +150,27 @@ describe('pixQrPanel payment states', () => {
         expect(
             button(await render({ status: 'Failed', oppClosed: true }), 'Gerar novo')
         ).toBeFalsy();
+    });
+
+    it('replaces an expired Pending charge and hides its payment code', async () => {
+        const expired = charge('Pending', { ExpiresAt__c: '2000-01-01T00:00:00.000Z' });
+        const element = await render({ chargeData: expired });
+
+        expect(element.shadowRoot.querySelector('.qr')).toBeNull();
+        expect(element.shadowRoot.querySelector('.emv')).toBeNull();
+        expect(element.shadowRoot.querySelector('.badge').textContent).toBe('Expirado');
+        expect(button(element, 'Gerar novo')).toBeTruthy();
+        expect(button(element, 'Simular pagamento')).toBeFalsy();
+    });
+
+    it('offers a new charge for a pending Mock after the active provider changes', async () => {
+        const element = await render({
+            chargeData: charge('Pending', { Provider__c: 'Mock' }),
+            provider: 'MercadoPago'
+        });
+
+        expect(button(element, 'Gerar novo')).toBeTruthy();
+        expect(button(element, 'Simular pagamento')).toBeFalsy();
     });
 
     it('shows Simulate only for a Pending Mock charge', async () => {
@@ -141,6 +185,58 @@ describe('pixQrPanel payment states', () => {
 
     it('allows checking a Paid charge for a refund', async () => {
         expect(button(await render({ status: 'Paid' }), 'Sincronizar')).toBeTruthy();
+    });
+
+    it('loads a new charge when recordId changes on the same component instance', async () => {
+        const element = await render({ recordId: '006bm000000000000001AAA' });
+        const chargeB = charge('Paid', { Id: 'a01bm0000000002AAA', Name: 'PIX-B' });
+        getLatestCharge.mockImplementation(({ opportunityId }) =>
+            Promise.resolve(
+                opportunityId === '006bm000000000000002AAA'
+                    ? chargeB
+                    : charge('Pending', { Name: 'PIX-A' })
+            )
+        );
+
+        element.recordId = '006bm000000000000002AAA';
+        await flushPromises();
+
+        expect(getLatestCharge).toHaveBeenLastCalledWith({
+            opportunityId: '006bm000000000000002AAA'
+        });
+        expect(element.shadowRoot.querySelector('.paid-meta').textContent).toContain('PIX-B');
+    });
+
+    it('discards a late response from the previous Opportunity', async () => {
+        let resolveA;
+        let resolveB;
+        const pendingA = new Promise((resolve) => {
+            resolveA = resolve;
+        });
+        const pendingB = new Promise((resolve) => {
+            resolveB = resolve;
+        });
+        clearDocument();
+        getLatestCharge.mockImplementation(({ opportunityId }) => {
+            return opportunityId === '006bm000000000000001AAA' ? pendingA : pendingB;
+        });
+        const element = createElement('c-pix-qr-panel', { is: PixQrPanel });
+        element.recordId = '006bm000000000000001AAA';
+        document.body.appendChild(element);
+        getActiveProvider.emit('Mock');
+        getRecord.emit({
+            fields: { Amount: { value: 10 }, IsClosed: { value: false } }
+        });
+        await flushPromises();
+
+        element.recordId = '006bm000000000000002AAA';
+        await flushPromises();
+        resolveB(charge('Paid', { Id: 'a01bm0000000002AAA', Name: 'PIX-B' }));
+        await flushPromises();
+        resolveA(charge('Pending', { Id: 'a01bm0000000001AAA', Name: 'PIX-A' }));
+        await flushPromises();
+
+        expect(element.shadowRoot.querySelector('.paid-meta').textContent).toContain('PIX-B');
     });
 
     it('clears an old error after a successful sync', async () => {
@@ -187,5 +283,47 @@ describe('pixQrPanel payment states', () => {
 
         expect(element.shadowRoot.querySelector('.banner-error')).toBeNull();
         expect(element.shadowRoot.querySelector('.paid-block')).not.toBeNull();
+    });
+
+    it('does not report success when simulation returns Divergent', async () => {
+        const element = await render({ chargeData: charge('Pending', { Provider__c: 'Mock' }) });
+        const toastHandler = jest.fn();
+        element.addEventListener('lightning__showtoast', toastHandler);
+        simulatePayment.mockResolvedValue(
+            charge('Divergent', {
+                Provider__c: 'Mock',
+                LastError__c: 'Another PIX charge is already paid for this Opportunity.'
+            })
+        );
+
+        button(element, 'Simular pagamento').click();
+        await flushPromises();
+
+        expect(toastHandler.mock.calls.at(-1)[0].detail.variant).toBe('error');
+        expect(element.shadowRoot.querySelector('.banner-error').textContent).toContain(
+            'already paid'
+        );
+        expect(element.shadowRoot.querySelector('.paid-block')).toBeNull();
+    });
+
+    it('shows a persisted Failed charge and an error toast from Generate', async () => {
+        const element = await render({ status: null });
+        const toastHandler = jest.fn();
+        element.addEventListener('lightning__showtoast', toastHandler);
+        generateCharge.mockResolvedValue(
+            charge('Failed', {
+                Id: 'a01bm0000000002AAA',
+                Name: 'PIX-FAIL',
+                LastError__c: 'HTTP 400: bad request'
+            })
+        );
+
+        button(element, 'Gerar PIX').click();
+        await flushPromises();
+
+        expect(toastHandler.mock.calls.at(-1)[0].detail.variant).toBe('error');
+        expect(element.shadowRoot.querySelector('.banner-error').textContent).toContain('HTTP 400');
+        expect(element.shadowRoot.querySelector('.badge').textContent).toBe('Falhou');
+        expect(button(element, 'Gerar novo')).toBeTruthy();
     });
 });

@@ -85,6 +85,16 @@ public class MercadoPagoPixProvider implements IPixProvider {
         if (root.get('date_approved') != null) {
             r.paidAt = parseIso((String) root.get('date_approved'));
         }
+        if (root.get('transaction_amount_refunded') != null) {
+            r.refundedAmount = Decimal.valueOf(String.valueOf(root.get('transaction_amount_refunded')));
+        }
+        if (
+            r.status == 'Paid' &&
+            (String.valueOf(root.get('status_detail')) == 'partially_refunded' ||
+            (r.refundedAmount != null && r.refundedAmount > 0))
+        ) {
+            r.status = 'PartiallyRefunded';
+        }
 
         Map<String, Object> poi = (Map<String, Object>) root.get('point_of_interaction');
         if (poi != null) {

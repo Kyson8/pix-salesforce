@@ -16,6 +16,7 @@
             <value><fullName>Divergent</fullName><default>false</default><label>Divergente</label></value>
             <value><fullName>Refunded</fullName><default>false</default><label>Estornado</label></value>
             <value><fullName>ChargedBack</fullName><default>false</default><label>Chargeback</label></value>
+            <value><fullName>PartiallyRefunded</fullName><default>false</default><label>Estorno parcial</label></value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>

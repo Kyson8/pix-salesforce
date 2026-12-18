@@ -23,6 +23,12 @@ public without sharing class PixReconcileService {
         if (charge.Status__c != 'Pending') {
             throw new PixChargeService.PixException('Only pending charges can be simulated.');
         }
+        if (charge.ExpiresAt__c != null && charge.ExpiresAt__c <= Datetime.now()) {
+            throw new PixChargeService.PixException('Expired charges cannot be simulated.');
+        }
+        if (PixProviderFactory.getProvider().getName() != 'Mock') {
+            throw new PixChargeService.PixException('Simulate payment is only available while Mock is active.');
+        }
         MockPixProvider.markPaid(charge.ProviderPaymentId__c);
         return syncLoaded(charge);
     }
@@ -61,20 +67,39 @@ public without sharing class PixReconcileService {
         }
 
         if (!String.isBlank(remote.errorMessage)) {
+            if (current.Status__c != charge.Status__c) {
+                return current;
+            }
+            if (current.Status__c == 'Divergent' || current.Status__c == 'PartiallyRefunded') {
+                return current;
+            }
             current.LastError__c = remote.errorMessage;
-            if (
-                remote.status == 'Failed' &&
-                current.Status__c == charge.Status__c &&
-                !isFinalStatus(current.Status__c)
-            ) {
+            if (remote.status == 'Failed' && !isProtectedStatus(current.Status__c)) {
                 current.Status__c = 'Failed';
             }
             update as system current;
             return loadCharge(current.Id);
         }
 
-        if (remote.status == 'Paid') {
-            if (current.Status__c == 'Refunded' || current.Status__c == 'ChargedBack') {
+        if (remote.status == 'PartiallyRefunded') {
+            if (
+                current.Status__c == 'Divergent' ||
+                current.Status__c == 'Refunded' ||
+                current.Status__c == 'ChargedBack'
+            ) {
+                return current;
+            }
+            current.Status__c = 'PartiallyRefunded';
+            current.LastError__c =
+                'Payment partially refunded: ' +
+                (remote.refundedAmount == null
+                    ? 'unknown amount'
+                    : String.valueOf(remote.refundedAmount)) +
+                ' of ' +
+                current.Amount__c;
+            update as system current;
+        } else if (remote.status == 'Paid') {
+            if (isProtectedStatus(current.Status__c) && current.Status__c != 'Paid') {
                 return current;
             }
             if (remote.paidAmount != null && remote.paidAmount != current.Amount__c) {
@@ -89,12 +114,15 @@ public without sharing class PixReconcileService {
             }
             markPaid(current, remote);
         } else if (remote.status == 'Refunded' || remote.status == 'ChargedBack') {
+            if (current.Status__c == 'Divergent') {
+                return current;
+            }
             current.Status__c = remote.status;
             current.LastError__c = null;
             update as system current;
         } else if (remote.status == 'Expired' || remote.status == 'Failed' || remote.status == 'Pending') {
             // Do not let a slow, stale response overwrite a newer terminal state.
-            if (current.Status__c != charge.Status__c || isFinalStatus(current.Status__c)) {
+            if (current.Status__c != charge.Status__c || isProtectedStatus(current.Status__c)) {
                 return current;
             }
             current.Status__c = remote.status;
@@ -110,8 +138,14 @@ public without sharing class PixReconcileService {
         return loadCharge(current.Id);
     }
 
-    private static Boolean isFinalStatus(String status) {
-        return status == 'Paid' || status == 'Refunded' || status == 'ChargedBack';
+    private static Boolean isProtectedStatus(String status) {
+        return (
+            status == 'Paid' ||
+            status == 'Refunded' ||
+            status == 'ChargedBack' ||
+            status == 'PartiallyRefunded' ||
+            status == 'Divergent'
+        );
     }
 
     private static Pix_Charge__c lockCharge(Id chargeId) {
@@ -163,6 +197,18 @@ public without sharing class PixReconcileService {
         return rows.isEmpty() ? null : rows[0];
     }
 
+    private static Opportunity lockOpportunity(Id opportunityId) {
+        List<Opportunity> rows = [
+            SELECT Id, Amount
+            FROM Opportunity
+            WHERE Id = :opportunityId
+            WITH SYSTEM_MODE
+            LIMIT 1
+            FOR UPDATE
+        ];
+        return rows.isEmpty() ? null : rows[0];
+    }
+
     private static void markPaid(Pix_Charge__c charge, PixProviderResult remote) {
         String eventId = String.isBlank(remote.rawEventId)
             ? charge.ProviderPaymentId__c
@@ -183,7 +229,26 @@ public without sharing class PixReconcileService {
             return;
         }
 
+        Opportunity opp;
         if (charge.Opportunity__c != null) {
+            opp = lockOpportunity(charge.Opportunity__c);
+            if (opp == null) {
+                charge.Status__c = 'Divergent';
+                charge.LastError__c = 'PIX charge points to a missing Opportunity.';
+                update as system charge;
+                return;
+            }
+            if (opp.Amount != charge.Amount__c) {
+                charge.Status__c = 'Divergent';
+                charge.LastError__c =
+                    'Opportunity amount ' +
+                    opp.Amount +
+                    ' differs from charge ' +
+                    charge.Amount__c;
+                update as system charge;
+                return;
+            }
+
             List<Pix_Charge__c> otherPaid = [
                 SELECT Id
                 FROM Pix_Charge__c
@@ -215,8 +280,8 @@ public without sharing class PixReconcileService {
             insert as system txn;
         }
 
-        if (charge.Opportunity__c != null) {
-            Opportunity opp = new Opportunity(Id = charge.Opportunity__c, StageName = 'Closed Won');
+        if (opp != null) {
+            opp.StageName = 'Closed Won';
             update as system opp;
         }
     }

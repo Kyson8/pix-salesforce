@@ -36,7 +36,7 @@
 
 .badge-paid {
     background: #cdefc4;
-    color: #2e844a;
+    color: #1f5c34;
 }
 
 .badge-pending {
@@ -176,7 +176,7 @@
     gap: 0.5rem;
     font-size: 1rem;
     font-weight: 700;
-    color: #2e844a;
+    color: #1f5c34;
 }
 
 .paid-amount {
@@ -188,8 +188,7 @@
 .paid-when {
     margin: 0.2rem 0 0;
     font-size: 0.75rem;
-    color: #2e844a;
-    opacity: 0.85;
+    color: #1f5c34;
 }
 
 .actions {

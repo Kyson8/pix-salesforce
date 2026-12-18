@@ -15,8 +15,9 @@ public class PixReconcileQueueable implements Queueable, Database.AllowsCallouts
     public void execute(QueueableContext ctx) {
         Pix_Charge__c charge = PixReconcileService.syncChargeSystem(chargeId);
         if (
-            charge.Status__c == 'Pending' &&
             !String.isBlank(charge.LastError__c) &&
+            charge.Status__c != 'Divergent' &&
+            charge.Status__c != 'PartiallyRefunded' &&
             attempt < MAX_RETRIES
         ) {
             System.enqueueJob(new PixReconcileQueueable(chargeId, attempt + 1));

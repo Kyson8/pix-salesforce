@@ -17,7 +17,8 @@ const STATUS_PT = {
     Failed: 'Falhou',
     Divergent: 'Divergente',
     Refunded: 'Estornado',
-    ChargedBack: 'Chargeback'
+    ChargedBack: 'Chargeback',
+    PartiallyRefunded: 'Estorno parcial'
 };
 
 const PROVIDER_PT = {
@@ -26,14 +27,32 @@ const PROVIDER_PT = {
 };
 
 export default class PixQrPanel extends LightningElement {
-    @api recordId;
-
+    _recordId;
+    _loadVersion = 0;
     charge;
     provider = 'Mock';
     busy = false;
     error;
     oppAmount;
     oppClosed = false;
+
+    @api
+    get recordId() {
+        return this._recordId;
+    }
+
+    set recordId(value) {
+        if (value === this._recordId) return;
+        this._recordId = value;
+        this._loadVersion += 1;
+        this.charge = undefined;
+        this.oppAmount = undefined;
+        this.oppClosed = false;
+        this.error = undefined;
+        if (this.isConnected) {
+            this.refreshCharge();
+        }
+    }
 
     @wire(getActiveProvider)
     wiredProvider({ data, error }) {
@@ -56,20 +75,27 @@ export default class PixQrPanel extends LightningElement {
         this.refreshCharge();
     }
 
-    get hasCharge() {
-        return !!this.charge;
+    disconnectedCallback() {
+        this._loadVersion += 1;
     }
 
-    get isMock() {
-        return (this.charge?.Provider__c || this.provider) === 'Mock';
+    get hasCharge() {
+        return !!this.charge;
     }
 
     get isPaid() {
         return this.charge?.Status__c === 'Paid';
     }
 
+    get isExpiredByTime() {
+        const raw = this.charge?.ExpiresAt__c;
+        if (!raw) return false;
+        const expiresAt = new Date(raw).getTime();
+        return !Number.isNaN(expiresAt) && expiresAt <= Date.now();
+    }
+
     get isPending() {
-        return this.charge?.Status__c === 'Pending';
+        return this.charge?.Status__c === 'Pending' && !this.isExpiredByTime;
     }
 
     get providerLabel() {
@@ -78,6 +104,9 @@ export default class PixQrPanel extends LightningElement {
     }
 
     get statusLabel() {
+        if (this.charge?.Status__c === 'Pending' && this.isExpiredByTime) {
+            return 'Expirado';
+        }
         const s = this.charge?.Status__c;
         return STATUS_PT[s] || s || '';
     }
@@ -85,8 +114,14 @@ export default class PixQrPanel extends LightningElement {
     get statusBadgeClass() {
         const s = this.charge?.Status__c;
         if (s === 'Paid') return 'badge badge-paid';
-        if (s === 'Pending') return 'badge badge-pending';
-        if (s === 'Failed' || s === 'Divergent' || s === 'Refunded' || s === 'ChargedBack') {
+        if (s === 'Pending' && !this.isExpiredByTime) return 'badge badge-pending';
+        if (
+            s === 'Failed' ||
+            s === 'Divergent' ||
+            s === 'Refunded' ||
+            s === 'ChargedBack' ||
+            s === 'PartiallyRefunded'
+        ) {
             return 'badge badge-error';
         }
         return 'badge badge-neutral';
@@ -118,7 +153,7 @@ export default class PixQrPanel extends LightningElement {
     }
 
     get showPendingHint() {
-        return this.isPending && !this.isPaid;
+        return this.isPending;
     }
 
     get showSync() {
@@ -126,10 +161,14 @@ export default class PixQrPanel extends LightningElement {
     }
 
     get showGenerate() {
-        if (this.oppClosed || !this.hasCharge) {
-            return !this.oppClosed;
-        }
-        return this.charge.Status__c === 'Expired' || this.charge.Status__c === 'Failed';
+        if (this.oppClosed) return false;
+        if (!this.hasCharge) return true;
+        const status = this.charge.Status__c;
+        return (
+            status === 'Expired' ||
+            status === 'Failed' ||
+            (status === 'Pending' && (this.isExpiredByTime || this.charge.Provider__c === 'Mock'))
+        );
     }
 
     get generateLabel() {
@@ -161,7 +200,11 @@ export default class PixQrPanel extends LightningElement {
     }
 
     get showSimulate() {
-        return this.isMock && this.isPending;
+        return (
+            this.provider === 'Mock' &&
+            this.charge?.Provider__c === 'Mock' &&
+            this.isPending
+        );
     }
 
     get showActions() {
@@ -181,66 +224,119 @@ export default class PixQrPanel extends LightningElement {
     }
 
     async refreshCharge() {
-        if (!this.recordId) return;
+        if (!this.recordId) {
+            this.charge = undefined;
+            this.busy = false;
+            return;
+        }
+        const opportunityId = this.recordId;
+        const version = this._loadVersion;
         this.busy = true;
         this.error = undefined;
         try {
-            this.charge = await getLatestCharge({ opportunityId: this.recordId });
+            const charge = await getLatestCharge({ opportunityId });
+            if (version !== this._loadVersion) return;
+            this.charge = charge;
         } catch (e) {
+            if (version !== this._loadVersion) return;
+            this.charge = undefined;
             this.error = this.messageFrom(e);
         } finally {
-            this.busy = false;
+            if (version === this._loadVersion) {
+                this.busy = false;
+            }
         }
     }
 
     async handleGenerate() {
+        if (!this.recordId) return;
+        const opportunityId = this.recordId;
+        const previousId = this.charge?.Id;
+        const version = this._loadVersion;
         this.busy = true;
         this.error = undefined;
         try {
-            this.charge = await generateCharge({ opportunityId: this.recordId });
-            this.toast('PIX gerado', 'Cobrança criada com sucesso.', 'success');
-            getRecordNotifyChange([{ recordId: this.recordId }]);
+            const charge = await generateCharge({ opportunityId });
+            if (version !== this._loadVersion) return;
+            this.charge = charge;
+            if (charge?.Status__c === 'Failed') {
+                this.toast(
+                    'Erro ao gerar PIX',
+                    charge.LastError__c || 'Falha ao gerar a cobrança.',
+                    'error'
+                );
+            } else if (previousId && charge?.Id === previousId) {
+                this.toast('Cobrança já existe', 'A cobrança atual foi mantida.', 'info');
+            } else {
+                this.toast('PIX gerado', 'Cobrança criada com sucesso.', 'success');
+            }
+            getRecordNotifyChange([{ recordId: opportunityId }]);
         } catch (e) {
+            if (version !== this._loadVersion) return;
             this.error = this.messageFrom(e);
             this.toast('Erro ao gerar PIX', this.error, 'error');
         } finally {
-            this.busy = false;
+            if (version === this._loadVersion) {
+                this.busy = false;
+            }
         }
     }
 
     async handleSync() {
         if (!this.charge?.Id) return;
+        const recordId = this.recordId;
+        const version = this._loadVersion;
         this.busy = true;
         this.error = undefined;
         try {
-            this.charge = await syncCharge({ chargeId: this.charge.Id });
+            const charge = await syncCharge({ chargeId: this.charge.Id });
+            if (version !== this._loadVersion) return;
+            this.charge = charge;
             if (this.charge?.LastError__c) {
                 this.toast('Erro ao sincronizar', this.charge.LastError__c, 'error');
             } else {
                 this.toast('Status atualizado', this.statusLabel, 'success');
             }
-            getRecordNotifyChange([{ recordId: this.recordId }]);
+            getRecordNotifyChange([{ recordId }]);
         } catch (e) {
+            if (version !== this._loadVersion) return;
             this.error = this.messageFrom(e);
             this.toast('Erro ao sincronizar', this.error, 'error');
         } finally {
-            this.busy = false;
+            if (version === this._loadVersion) {
+                this.busy = false;
+            }
         }
     }
 
     async handleSimulate() {
         if (!this.charge?.Id) return;
+        const recordId = this.recordId;
+        const version = this._loadVersion;
         this.busy = true;
         this.error = undefined;
         try {
-            this.charge = await simulatePayment({ chargeId: this.charge.Id });
-            this.toast('Pagamento simulado', 'Oportunidade marcada como Closed Won.', 'success');
-            getRecordNotifyChange([{ recordId: this.recordId }]);
+            const charge = await simulatePayment({ chargeId: this.charge.Id });
+            if (version !== this._loadVersion) return;
+            this.charge = charge;
+            if (this.charge?.Status__c !== 'Paid' || this.charge?.LastError__c) {
+                this.toast(
+                    'Pagamento não confirmado',
+                    this.charge?.LastError__c || this.statusLabel,
+                    'error'
+                );
+            } else {
+                this.toast('Pagamento simulado', 'Oportunidade marcada como Closed Won.', 'success');
+            }
+            getRecordNotifyChange([{ recordId }]);
         } catch (e) {
+            if (version !== this._loadVersion) return;
             this.error = this.messageFrom(e);
             this.toast('Erro', this.error, 'error');
         } finally {
-            this.busy = false;
+            if (version === this._loadVersion) {
+                this.busy = false;
+            }
         }
     }
 
@@ -251,17 +347,25 @@ export default class PixQrPanel extends LightningElement {
             await navigator.clipboard.writeText(text);
             this.toast('Copiado', 'Código PIX copiado.', 'success');
         } catch (e) {
-            // fallback: seleção manual no bloco EMV
             const emv = this.template.querySelector('.emv');
-            if (emv && window.getSelection) {
+            if (!emv || !window.getSelection) {
+                this.toast('Não foi possível copiar', 'Selecione o código e copie manualmente.', 'error');
+                return;
+            }
+            try {
                 const range = document.createRange();
                 range.selectNodeContents(emv);
                 const sel = window.getSelection();
                 sel.removeAllRanges();
                 sel.addRange(range);
-                document.execCommand('copy');
-                this.toast('Copiado', 'Código PIX copiado.', 'success');
+                if (document.execCommand('copy')) {
+                    this.toast('Copiado', 'Código PIX copiado.', 'success');
+                    return;
+                }
+            } catch (copyError) {
+                // The text remains selected for manual copy.
             }
+            this.toast('Não foi possível copiar', 'Selecione o código e copie manualmente.', 'error');
         }
     }
 

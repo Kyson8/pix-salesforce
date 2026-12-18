@@ -7,6 +7,7 @@ public class PixProviderResult {
     public String endToEndId;
     public Datetime paidAt;
     public Decimal paidAmount;
+    public Decimal refundedAmount;
     public String rawEventId;
     public String errorMessage;
 

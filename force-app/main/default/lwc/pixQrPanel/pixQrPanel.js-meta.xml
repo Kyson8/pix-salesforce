@@ -6,7 +6,6 @@
     <description>Generate and track PIX charges on Opportunity</description>
     <targets>
         <target>lightning__RecordPage</target>
-        <target>lightning__AppPage</target>
     </targets>
     <targetConfigs>
         <targetConfig targets="lightning__RecordPage">

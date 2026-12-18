@@ -35,7 +35,7 @@ public with sharing class PixChargeController {
         }
     }
 
-    @AuraEnabled(cacheable=true)
+    @AuraEnabled
     public static String getActiveProvider() {
         IPixProvider p = PixProviderFactory.getProvider();
         return p.getName();
