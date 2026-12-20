@@ -64,6 +64,8 @@ O smoke espera `Paid` na cobrança e `Closed Won` na Opportunity. Ele cria uma O
 3. Clique em **Gerar PIX** → **Copiar código** → **Simular pagamento** (o botão só aparece para Mock).
 4. A cobrança fica **Paga** e a Opportunity vai para **Closed Won**.
 
+![Painel PIX com o provedor Mock antes de gerar a primeira cobrança](docs/screenshots/mock/01-antes-de-gerar.png)
+
 O Mock não consulta banco nenhum e não precisa de Contato. Ele existe para você entender e testar o fluxo inteiro antes de conectar um PSP real.
 
 ## Ativar o Mercado Pago
@@ -122,6 +124,20 @@ Com o Provider `MercadoPago`, clique em **Gerar PIX** na Opportunity. O código 
 | `canceled` sem ser expiração                  | Falhou                  |
 
 A criação usa `POST /v1/orders` com `processing_mode: automatic`, valor total em string, `external_reference` estável por Opportunity/tentativa e `X-Idempotency-Key`. A consulta usa `GET /v1/orders/{id}`. O código do provedor fica em `MercadoPagoPixProvider`; o núcleo não conhece detalhes do Mercado Pago.
+
+### Capturas do fluxo Mercado Pago
+
+As imagens abaixo são ilustrativas e foram anonimizadas: o identificador da cobrança, a data/hora e o texto do copia e cola são fictícios, e o QR aponta para este repositório — não é um código PIX pagável.
+
+**Cobrança criada — aguardando pagamento:**
+
+![Painel PIX com cobrança Mercado Pago pendente e QR fictício](docs/screenshots/mercadopago-orders/01-pendente.png)
+
+**Cobrança conciliada — Paga:**
+
+![Painel PIX mostrando cobrança Mercado Pago paga](docs/screenshots/mercadopago-orders/02-pago.png)
+
+Em 20/12/2026 o fluxo Orders API também foi exercitado manualmente contra o Mercado Pago: a cobrança foi criada, o status foi sincronizado como **Pago** e a Opportunity foi para **Closed Won**. Os testes automatizados do repositório continuam usando callouts simulados; essa validação manual não é executada pelo CI.
 
 ### Webhook (opcional, mas recomendado)
 
