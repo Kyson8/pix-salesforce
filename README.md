@@ -64,8 +64,6 @@ O smoke espera `Paid` na cobrança e `Closed Won` na Opportunity. Ele cria uma O
 3. Clique em **Gerar PIX** → **Copiar código** → **Simular pagamento** (o botão só aparece para Mock).
 4. A cobrança fica **Paga** e a Opportunity vai para **Closed Won**.
 
-![Painel PIX com o provedor Mock antes de gerar a primeira cobrança](docs/screenshots/mock/01-antes-de-gerar.png)
-
 O Mock não consulta banco nenhum e não precisa de Contato. Ele existe para você entender e testar o fluxo inteiro antes de conectar um PSP real.
 
 ## Ativar o Mercado Pago
@@ -127,7 +125,11 @@ A criação usa `POST /v1/orders` com `processing_mode: automatic`, valor total 
 
 ### Capturas do fluxo Mercado Pago
 
-As imagens abaixo são ilustrativas e foram anonimizadas: o identificador da cobrança, a data/hora e o texto do copia e cola são fictícios, e o QR aponta para este repositório — não é um código PIX pagável.
+As imagens abaixo são ilustrativas. Na primeira, o nome da Opportunity foi omitido pelo recorte. Nas telas de cobrança, o identificador, a data/hora e o texto do copia e cola são fictícios, e o QR aponta para este repositório — não é um código PIX pagável.
+
+**Antes de gerar — Provedor Mercado Pago ativo:**
+
+![Painel PIX mostrando Provedor Mercado Pago antes de gerar uma cobrança](docs/screenshots/mercadopago-orders/00-antes-de-gerar.png)
 
 **Cobrança criada — aguardando pagamento:**
 
