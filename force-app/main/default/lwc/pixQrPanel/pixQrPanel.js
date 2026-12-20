@@ -30,7 +30,8 @@ export default class PixQrPanel extends LightningElement {
   _recordId;
   _loadVersion = 0;
   charge;
-  provider = "Mock";
+  provider = null;
+  providerLookupFailed = false;
   busy = false;
   error;
   oppAmount;
@@ -56,11 +57,8 @@ export default class PixQrPanel extends LightningElement {
 
   @wire(getActiveProvider)
   wiredProvider({ data, error }) {
-    if (data) {
-      this.provider = data;
-    } else if (error) {
-      this.provider = "Mock";
-    }
+    this.providerLookupFailed = Boolean(error);
+    this.provider = data || null;
   }
 
   @wire(getRecord, {
@@ -103,6 +101,7 @@ export default class PixQrPanel extends LightningElement {
 
   get providerLabel() {
     const key = this.charge?.Provider__c || this.provider;
+    if (!key) return this.providerLookupFailed ? "Indisponível" : "";
     return PROVIDER_PT[key] || key;
   }
 

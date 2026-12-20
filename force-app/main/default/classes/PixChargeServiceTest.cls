@@ -97,6 +97,17 @@ private class PixChargeServiceTest {
   }
 
   @IsTest
+  static void activeProviderReflectsSettings() {
+    System.assertEquals('Mock', PixChargeController.getActiveProvider());
+    saveSettings('MercadoPago');
+    System.assertEquals('MercadoPago', PixChargeController.getActiveProvider());
+    Pix_Settings__c settings = Pix_Settings__c.getInstance();
+    settings.Provider__c = 'Mock';
+    upsert settings;
+    System.assertEquals('Mock', PixChargeController.getActiveProvider());
+  }
+
+  @IsTest
   static void mercadoPagoCreateUsesCallout() {
     Opportunity opp = newOpportunity(10);
     saveSettings('MercadoPago');

@@ -20,7 +20,7 @@ Cobrança PIX no **Salesforce Sales Cloud**: Opportunity → gera PIX → client
 - **Conciliação idempotente**: a order é consultada de novo no provedor antes de qualquer mudança; pagamento duplicado não vira duas transações, e estorno/chargeback não reabrem a Opportunity.
 - **Segurança por padrão**: objetos PIX são privados e só o Apex do pacote os acessa; o token fica numa Named Credential; erros não gravam o corpo bruto da resposta do provedor.
 - **Painel Lightning** na Opportunity com QR, PIX copia e cola, gerar, sincronizar e simular (Mock).
-- **Testes e documentação**: 44 testes Apex, 13 testes Jest do painel, ESLint, Prettier e CI no GitHub.
+- **Testes e documentação**: 45 testes Apex, 15 testes Jest do painel, ESLint, Prettier e CI no GitHub.
 
 ## Arquitetura
 
@@ -182,7 +182,7 @@ npm run lint
 npm run prettier:verify
 ```
 
-Última execução local em 18/12/2026: **44 testes Apex passando, 88% de cobertura da org**, **13 testes Jest passando**, ESLint sem erros, Prettier verificado e `npm audit` sem vulnerabilidades. Os testes do Mercado Pago usam callout mockado e cobrem criação, pagador CPF/CNPJ, ausência de documento, erro sem vazamento de dados, status, estorno parcial, chargeback e assinatura do webhook. A validação ponta a ponta contra o sandbox do Mercado Pago depende das suas credenciais e não é executada pelo CI.
+Última execução local em 20/12/2026: **45 testes Apex passando, 88% de cobertura da org**, **15 testes Jest passando**, ESLint sem erros, Prettier verificado e `npm audit` sem vulnerabilidades. Os testes do Mercado Pago usam callout mockado e cobrem criação, pagador CPF/CNPJ, ausência de documento, erro sem vazamento de dados, status, estorno parcial, chargeback e assinatura do webhook. A validação ponta a ponta contra o sandbox do Mercado Pago depende das suas credenciais e não é executada pelo CI.
 
 A CI tem dois jobs. **Testes do painel** roda Jest, ESLint e Prettier em pushes e pull requests, sem org ou segredo. **Testes Apex na org** autentica uma org de teste pelo secret `SFDX_AUTH_URL`, faz deploy do código e roda `PixChargeServiceTest` em pushes para `main`, execuções manuais (`workflow_dispatch`) e pull requests de branches do próprio repositório. PRs de forks não recebem secrets; nesses casos só o job do painel roda. O secret nunca é impresso nos logs e deve usar uma org de teste dedicada, nunca produção.
 

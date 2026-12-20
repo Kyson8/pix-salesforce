@@ -2,6 +2,14 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Este projeto usa versionamento semântico a partir da v1.0.0.
 
+## [1.0.2] - 2026-12-20
+
+### Corrigido
+
+- `PixChargeController.getActiveProvider` voltou a ter `@AuraEnabled(cacheable=true)`. O `pixQrPanel` chama esse método por `@wire`; sem `cacheable`, a chamada falhava e o painel caía no fallback `Mock`, mesmo com `PIX Settings.Provider__c = MercadoPago`.
+- O painel não assume mais `Mock` antes de o provedor carregar nem quando a consulta falha. Sem dados, mostra vazio ou **Indisponível**, sem exibir o botão de simulação.
+- Testes adicionados para o provedor ativo configurado e para a falha de carregamento do provedor.
+
 ## [1.0.1] - 2026-12-18
 
 ### Corrigido

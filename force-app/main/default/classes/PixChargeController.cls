@@ -35,7 +35,8 @@ public with sharing class PixChargeController {
     }
   }
 
-  @AuraEnabled
+  /** Must stay cacheable: pixQrPanel calls this method through @wire. */
+  @AuraEnabled(cacheable=true)
   public static String getActiveProvider() {
     IPixProvider p = PixProviderFactory.getProvider();
     return p.getName();

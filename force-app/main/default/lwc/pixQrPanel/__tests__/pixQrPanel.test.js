@@ -81,6 +81,7 @@ async function render({
   oppClosed = false,
   amount = 10,
   provider = "Mock",
+  providerError = false,
   recordId = "006bm000000000000001AAA"
 } = {}) {
   clearDocument();
@@ -90,7 +91,11 @@ async function render({
   const element = createElement("c-pix-qr-panel", { is: PixQrPanel });
   element.recordId = recordId;
   document.body.appendChild(element);
-  getActiveProvider.emit(provider);
+  if (providerError) {
+    getActiveProvider.error(new Error("provider lookup failed"));
+  } else {
+    getActiveProvider.emit(provider);
+  }
   getRecord.emit({
     fields: {
       Amount: { value: amount },
@@ -188,6 +193,28 @@ describe("pixQrPanel payment states", () => {
     });
 
     expect(button(element, "Gerar novo")).toBeTruthy();
+    expect(button(element, "Simular pagamento")).toBeFalsy();
+  });
+
+  it("does not label the active provider as Mock when its lookup fails", async () => {
+    const element = await render({ status: null, providerError: true });
+
+    expect(element.shadowRoot.querySelector(".meta-value").textContent).toBe(
+      "Indisponível"
+    );
+    expect(button(element, "Simular pagamento")).toBeFalsy();
+  });
+
+  it("shows the active provider returned by Apex on an empty Opportunity", async () => {
+    const element = await render({
+      status: null,
+      provider: "MercadoPago"
+    });
+
+    expect(element.shadowRoot.querySelector(".meta-value").textContent).toBe(
+      "Mercado Pago"
+    );
+    expect(button(element, "Gerar PIX")).toBeTruthy();
     expect(button(element, "Simular pagamento")).toBeFalsy();
   });
 
